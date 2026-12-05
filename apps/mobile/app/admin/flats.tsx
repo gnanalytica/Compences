@@ -74,6 +74,10 @@ export default function Flats() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // The flat being corrected, and what the committee has typed over it so far.
+  const [editing, setEditing] = useState<UnitRow | null>(null);
+  const [editBlock, setEditBlock] = useState('');
+  const [editNumber, setEditNumber] = useState('');
 
   const { data, loading, refreshing, refresh } = useCommunityData(
     'admin:flats',
@@ -196,6 +200,69 @@ export default function Flats() {
     setPreview(null);
     setMode('list');
     await reload();
+  };
+
+  const startEdit = (unit: UnitRow) => {
+    if (!mayEdit) return;
+    setError(null);
+    setNotice(null);
+    setEditing(unit);
+    setEditBlock(unit.block ?? '');
+    setEditNumber(unit.number);
+  };
+
+  /**
+   * Corrects a flat's tower and number in place. The flat keeps its id, so the
+   * residents seated in it, their receipts and the ledger all follow the new
+   * label — which is the point: somebody typed 703 for 307, and every record
+   * of theirs should read 307 without moving anyone.
+   */
+  const saveEdit = async () => {
+    if (!editing) return;
+    const block = editBlock.trim().toUpperCase();
+    const number = editNumber.trim();
+    if (!number) {
+      setError('Flat number is required.');
+      return;
+    }
+    if (block.length > 20 || number.length > 20) {
+      setError('Keep the tower and flat number under 20 characters.');
+      return;
+    }
+    const next = { block: block || null, number };
+    if (keyOf(next) === keyOf(editing)) {
+      setEditing(null);
+      return;
+    }
+    if (units.some((unit) => unit.id !== editing.id && keyOf(unit) === keyOf(next))) {
+      setError(
+        `${unitLabel(next)} already exists. To put somebody there, open their name under People and move them to it.`,
+      );
+      return;
+    }
+    setBusy(editing.id);
+    setError(null);
+    const { data: updated, error: updateError } = await supabase
+      .from('units')
+      .update(next)
+      .eq('id', editing.id)
+      .select('id');
+    setBusy(null);
+    if (updateError) {
+      setError(
+        updateError.code === '23505' ? `${unitLabel(next)} already exists.` : updateError.message,
+      );
+      return;
+    }
+    if (!updated?.length) {
+      setError('That flat no longer exists, or you can’t change it.');
+      return;
+    }
+    setNotice(`Flat ${unitLabel(editing)} is now ${unitLabel(next)}.`);
+    setEditing(null);
+    await reload();
+    // Receipts and the people lists show these labels.
+    await queryClient.invalidateQueries({ queryKey: ['admin:members'] });
   };
 
   const removeFlat = (unit: UnitRow) => {
@@ -373,6 +440,51 @@ export default function Flats() {
             </Card>
           ) : null}
 
+          {editing && mode === 'list' && mayEdit ? (
+            <Card style={{ gap: spacing.md }}>
+              <Heading>Correct flat {unitLabel(editing)}</Heading>
+              <Caption>
+                {editing.occupants > 0
+                  ? `${editing.occupants} resident${editing.occupants === 1 ? '' : 's'} live${
+                      editing.occupants === 1 ? 's' : ''
+                    } here. They stay put; everywhere shows the new label, past receipts included.`
+                  : 'Nobody is listed here yet.'}
+              </Caption>
+              <Input
+                label="Tower"
+                value={editBlock}
+                onChangeText={setEditBlock}
+                autoCapitalize="characters"
+                placeholder="A (leave empty if there are no towers)"
+              />
+              <Input
+                label="Flat number"
+                value={editNumber}
+                onChangeText={setEditNumber}
+                autoCapitalize="characters"
+                placeholder="703"
+              />
+              <Button
+                label="Save"
+                onPress={() => void saveEdit()}
+                loading={busy === editing.id}
+                disabled={busy !== null}
+              />
+              <Button
+                label="Delete this flat"
+                variant="secondary"
+                disabled={busy !== null}
+                onPress={() => removeFlat(editing)}
+              />
+              <Button
+                label="Cancel"
+                variant="secondary"
+                disabled={busy !== null}
+                onPress={() => setEditing(null)}
+              />
+            </Card>
+          ) : null}
+
           <ErrorText message={error} />
 
           {mode === 'list' ? (
@@ -387,7 +499,7 @@ export default function Flats() {
                     <Heading>{tower ? `Tower ${tower}` : 'No tower'}</Heading>
                     <Caption>
                       {rows.length} flats · {occupied} with residents
-                      {mayEdit ? ' · tap an empty flat to delete it' : ''}
+                      {mayEdit ? ' · tap a flat to correct its number or tower' : ''}
                     </Caption>
                     <ChipRow>
                       {shown.map((unit) => (
@@ -396,7 +508,7 @@ export default function Flats() {
                           label={unit.occupants > 0 ? `${unit.number} ●` : unit.number}
                           selected={unit.occupants > 0}
                           disabled={busy === unit.id}
-                          onPress={() => removeFlat(unit)}
+                          onPress={() => startEdit(unit)}
                         />
                       ))}
                     </ChipRow>
