@@ -39,16 +39,17 @@ worse problem than one that was never filed.
 | Reports you made              | `content_reports` — what it is about, the reason, anything you added                                                                                               | Staff and the committee take down what should not be there | Optional                                                   |
 | People you blocked            | `member_blocks`                                                                                                                                                    | You stop seeing what they post                             | Optional                                                   |
 | Apple sign-in token           | `apple_refresh_tokens` (service-role only)                                                                                                                         | Revoked at Apple when you delete your account              | Only if you sign in with Apple                             |
-| Push notification token       | `device_push_tokens.token`, plus platform and app version                                                                                                          | Sending you a notification                                 | Optional — declining notifications stores none             |
+| Push notification token       | `device_push_tokens.token`, plus platform, app version and native build number                                                                                     | Sending you a notification                                 | Optional — declining notifications stores none             |
 | WhatsApp number and messages  | `whatsapp_links`, `whatsapp_messages`                                                                                                                              | Only if you use the WhatsApp bot                           | Optional                                                   |
 | Bank statement lines          | `bank_transactions` — date, amount, narration, counterparty name (staff only)                                                                                      | Matching contributions to the bank                         | Admin imports; the CSV itself is not stored                |
 | Audit trail                   | `audit_log` — the fields that moved, and who moved them                                                                                                            | So a ledger cannot be quietly corrected                    | Required                                                   |
 
 ## Collected, and **not** linked to you
 
-| What                                 | Where it goes                  | Why                                                                  |
-| ------------------------------------ | ------------------------------ | -------------------------------------------------------------------- |
-| Crash reports and error stack traces | Sentry, if a DSN is configured | So a resident hitting a broken screen is something we find out about |
+| What                                 | Where it goes                  | Why                                                                                                                                                                 |
+| ------------------------------------ | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Crash reports and error stack traces | Sentry, if a DSN is configured | So a resident hitting a broken screen is something we find out about                                                                                                |
+| App update checks                    | Expo (EAS Update)              | The app asks Expo for a newer version of its own code: platform, app version, channel and a random per-install ID (`EAS-Client-ID`) that is not tied to the account |
 
 This is the one entry that carries a deliberate technical decision rather than
 a description. Both apps initialise Sentry with `sendDefaultPii: false`, no
@@ -81,15 +82,15 @@ Checked, rather than assumed:
 
 ## Who else sees it
 
-| Processor                                             | What reaches them                                                          | Where                             |
-| ----------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------- |
-| Supabase                                              | Everything above except crash reports                                      | Database in Mumbai (`ap-south-1`) |
-| Vercel                                                | Web requests and routine server logs                                       | Regional                          |
-| Expo, Apple (APNs), Google (Firebase Cloud Messaging) | Push tokens and the notification text — FCM only, no Firebase Analytics    | Regional                          |
-| Meta (WhatsApp Business)                              | Your WhatsApp number and bot messages, if you use it                       | Regional                          |
-| Google                                                | Name, email, photo — only if you sign in with Google                       | Regional                          |
-| Apple                                                 | Name and email (possibly a relay address) — only if you sign in with Apple | Regional                          |
-| Sentry                                                | Crash reports, scrubbed as above                                           | Only when a DSN is configured     |
+| Processor                                             | What reaches them                                                                          | Where                             |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------- |
+| Supabase                                              | Everything above except crash reports                                                      | Database in Mumbai (`ap-south-1`) |
+| Vercel                                                | Web requests and routine server logs                                                       | Regional                          |
+| Expo, Apple (APNs), Google (Firebase Cloud Messaging) | Push tokens and the notification text — FCM only, no Firebase Analytics; app update checks | Regional                          |
+| Meta (WhatsApp Business)                              | Your WhatsApp number and bot messages, if you use it                                       | Regional                          |
+| Google                                                | Name, email, photo — only if you sign in with Google                                       | Regional                          |
+| Apple                                                 | Name and email (possibly a relay address) — only if you sign in with Apple                 | Regional                          |
+| Sentry                                                | Crash reports, scrubbed as above                                                           | Only when a DSN is configured     |
 
 Nothing is sold, and nothing is shared for advertising.
 
