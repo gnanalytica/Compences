@@ -79,8 +79,14 @@ psql_q -d "$DB" -f "$ROOT/supabase/tests/01_assertions.sql" >/dev/null
 log "▸ running tests"
 # Not -v ON_ERROR_STOP: the suite deliberately provokes errors via test.raises,
 # and psql reports those on stderr even though they are expected.
-psql -q -d "$DB" -f "$ROOT/supabase/tests/02_rls_test.sql" \
-  > "$PGROOT/test.out" 2> "$PGROOT/test.err" || true
+# 02 starts by clearing test.results; every later suite adds to them, with
+# fixtures of its own.
+: > "$PGROOT/test.out"
+: > "$PGROOT/test.err"
+for f in "$ROOT"/supabase/tests/[0-9][0-9]_*_test.sql; do
+  printf '   %s\n' "$(basename "$f")"
+  psql -q -d "$DB" -f "$f" >> "$PGROOT/test.out" 2>> "$PGROOT/test.err" || true
+done
 
 # Any error NOT produced inside test.raises means the suite itself broke.
 UNEXPECTED=$(grep -c '^psql:.*ERROR' "$PGROOT/test.err" || true)

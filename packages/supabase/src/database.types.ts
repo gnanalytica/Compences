@@ -1658,6 +1658,7 @@ export type Database = {
           revised_by: string | null
           revised_at: string | null
           budget_line_id: string | null
+          note: string | null
         }
         Insert: {
           id?: string
@@ -1685,6 +1686,7 @@ export type Database = {
           revised_by?: string | null
           revised_at?: string | null
           budget_line_id?: string | null
+          note?: string | null
         }
         Update: {
           id?: string
@@ -1712,6 +1714,7 @@ export type Database = {
           revised_by?: string | null
           revised_at?: string | null
           budget_line_id?: string | null
+          note?: string | null
         }
         Relationships: [
           {
@@ -1775,6 +1778,119 @@ export type Database = {
             columns: ["vendor_id"]
             isOneToOne: false
             referencedRelation: "catalogue_items"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      fc_link_secrets: {
+        Row: {
+          link_id: string
+          secret: string
+        }
+        Insert: {
+          link_id: string
+          secret: string
+        }
+        Update: {
+          link_id?: string
+          secret?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fc_link_secrets_link_id_fkey"
+            columns: ["link_id"]
+            isOneToOne: false
+            referencedRelation: "fc_links"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      fc_links: {
+        Row: {
+          id: string
+          community_id: string
+          fc_link_id: string
+          fc_org_name: string
+          linked_by: string | null
+          linked_at: string
+          revoked_at: string | null
+        }
+        Insert: {
+          id?: string
+          community_id: string
+          fc_link_id: string
+          fc_org_name: string
+          linked_by?: string | null
+          linked_at?: string
+          revoked_at?: string | null
+        }
+        Update: {
+          id?: string
+          community_id?: string
+          fc_link_id?: string
+          fc_org_name?: string
+          linked_by?: string | null
+          linked_at?: string
+          revoked_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fc_links_community_id_fkey"
+            columns: ["community_id"]
+            isOneToOne: false
+            referencedRelation: "communities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fc_links_linked_by_fkey"
+            columns: ["linked_by"]
+            isOneToOne: false
+            referencedRelation: "memberships"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      fc_requests: {
+        Row: {
+          id: string
+          request_id: string
+          community_id: string
+          membership_id: string | null
+          action: string
+          outcome: Json | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          request_id: string
+          community_id: string
+          membership_id?: string | null
+          action: string
+          outcome?: Json | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          request_id?: string
+          community_id?: string
+          membership_id?: string | null
+          action?: string
+          outcome?: Json | null
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fc_requests_community_id_fkey"
+            columns: ["community_id"]
+            isOneToOne: false
+            referencedRelation: "communities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fc_requests_membership_id_fkey"
+            columns: ["membership_id"]
+            isOneToOne: false
+            referencedRelation: "memberships"
             referencedColumns: ["id"]
           }
         ]
@@ -1849,6 +1965,32 @@ export type Database = {
             columns: ["to_event_id"]
             isOneToOne: false
             referencedRelation: "events"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      handover_attempts: {
+        Row: {
+          id: string
+          user_id: string
+          attempted_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          attempted_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          attempted_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "handover_attempts_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           }
         ]
@@ -3328,6 +3470,117 @@ export type Database = {
         detail: string | null
       }[]
       }
+      fc_act: {
+        Args: {
+        p_community: string
+        p_membership: string
+        p_phone: string
+        p_request_id: string
+        p_action: string
+        p_args: Json
+      }
+        Returns: Json
+      }
+      fc_event: {
+        Args: {
+        p_community: string
+        p_membership: string
+        p_phone: string
+        p_event: string
+      }
+        Returns: Json
+      }
+      fc_identify: {
+        Args: {
+        p_community: string
+        p_phone: string
+      }
+        Returns: Json
+      }
+      fc_link_lookup: {
+        Args: {
+        p_fc_link: string
+      }
+        Returns: {
+        community_id: string | null
+        community_slug: string | null
+        secret: string | null
+      }[]
+      }
+      fc_market: {
+        Args: {
+        p_community: string
+        p_membership: string
+        p_phone: string
+        p_query?: string
+        p_category?: string
+      }
+        Returns: Json
+      }
+      fc_me: {
+        Args: {
+        p_community: string
+        p_membership: string
+        p_phone: string
+      }
+        Returns: Json
+      }
+      fc_mine: {
+        Args: {
+        p_community: string
+        p_membership: string
+        p_phone: string
+      }
+        Returns: Json
+      }
+      fc_money: {
+        Args: {
+        p_community: string
+        p_membership: string
+        p_phone: string
+      }
+        Returns: Json
+      }
+      fc_overview: {
+        Args: {
+        p_community: string
+        p_membership: string
+        p_phone: string
+      }
+        Returns: Json
+      }
+      fc_polls: {
+        Args: {
+        p_community: string
+        p_membership: string
+        p_phone: string
+      }
+        Returns: Json
+      }
+      fc_store_link: {
+        Args: {
+        p_community: string
+        p_actor: string
+        p_fc_link: string
+        p_org_name: string
+        p_secret: string
+      }
+        Returns: string
+      }
+      fc_todo: {
+        Args: {
+        p_community: string
+        p_membership: string
+        p_phone: string
+      }
+        Returns: Json
+      }
+      fc_unlink: {
+        Args: {
+        p_fc_link: string
+      }
+        Returns: boolean
+      }
       ignore_bank_line: {
         Args: {
         p_transaction_id: string
@@ -3400,6 +3653,10 @@ export type Database = {
         p_code: string
       }
         Returns: string
+      }
+      note_handover_attempt: {
+        Args: { [_ in never]: never }
+        Returns: boolean
       }
       preview_invite_code: {
         Args: {

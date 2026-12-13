@@ -136,6 +136,33 @@ else
   fail=$((fail + 1))
 fi
 
+echo "▸ Field Companion"
+# Every /api/fc route is signed with a society's link secret. Whatever is
+# wrong — no headers, a stale timestamp, a signature nobody made — the answer
+# is the same 401, and none of it may redirect to /login.
+FC="$BASE/api/fc/identify"
+FC_LINK=00000000-0000-4000-8000-000000000000
+FC_SIG="sha256=$(printf '0%.0s' $(seq 1 64))"
+check "GET /api/fc/identify is 405 (POST only)" 405 "$(status "$FC")"
+check "an unsigned call is 401" 401 \
+  "$(status -X POST -H 'Content-Type: application/json' -d '{"phone":"+15555550101"}' "$FC")"
+contains "and says only that it is unauthorized" '{"error":"unauthorized"}' \
+  "$(curl -s -X POST -H 'Content-Type: application/json' -d '{"phone":"+15555550101"}' "$FC")"
+check "a stale timestamp is 401" 401 \
+  "$(status -X POST -H 'Content-Type: application/json' -H "x-cp-link: $FC_LINK" \
+      -H 'x-cp-timestamp: 1000000000' -H "x-cp-signature: $FC_SIG" \
+      -d '{"phone":"+15555550101"}' "$FC")"
+# A fresh, well-formed call gets as far as looking its link up. There is no
+# database behind this run, so the lookup fails, and that is a 503 (Field
+# Companion retries it), never a 401 that would tell a resident they are not
+# allowed. With a database, an unknown link is 401.
+check "a call whose link cannot be looked up is 503" 503 \
+  "$(status --max-time 20 -X POST -H 'Content-Type: application/json' -H "x-cp-link: $FC_LINK" \
+      -H "x-cp-timestamp: $(date +%s)" -H "x-cp-signature: $FC_SIG" \
+      -d '{"phone":"+15555550101"}' "$FC")"
+check "and so is an unsigned unlink" 401 \
+  "$(status -X POST -H 'Content-Type: application/json' -d '{}' "$BASE/api/fc/unlink")"
+
 echo "▸ Android App Links"
 check "GET /.well-known/assetlinks.json is 200" 200 "$(status "$BASE/.well-known/assetlinks.json")"
 

@@ -1,4 +1,4 @@
-import { ArrowRight, Building2, Library } from 'lucide-react';
+import { ArrowRight, Building2, Library, Plug } from 'lucide-react';
 import { COPY, joinLink } from '@compences/core';
 import { requireCapability } from '@/lib/auth';
 import { getSupabase } from '@/lib/supabase/server';
@@ -41,6 +41,7 @@ export default async function SocietySettingsPage(
     { id: 'catalogue', label: 'Catalogue' },
     { id: 'upi', label: 'UPI ID' },
     { id: 'invite', label: 'Invite' },
+    { id: 'integrations', label: 'Integrations' },
   ];
 
   return (
@@ -189,6 +190,19 @@ export default async function SocietySettingsPage(
                 </ButtonLink>
               </div>
             </CardBody>
+          </Card>
+
+          <Card id="integrations" className="scroll-mt-20">
+            <CardHeader
+              title="Integrations"
+              description="Other apps the society lets in, like Field Companion on WhatsApp."
+              action={
+                <ButtonLink href={`${base}/admin/integrations`} size="sm" variant="secondary">
+                  <Plug className="size-4" aria-hidden="true" />
+                  Manage integrations
+                </ButtonLink>
+              }
+            />
           </Card>
 
           {community.setup_completed_at ? (
