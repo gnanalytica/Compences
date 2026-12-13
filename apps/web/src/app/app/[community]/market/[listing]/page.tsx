@@ -9,10 +9,9 @@ import {
   CheckCircle2,
   CircleCheck,
   MapPin,
-  MessageCircle,
+  MessageSquareText,
   Pause,
   Pencil,
-  Phone,
   Play,
   ShieldAlert,
   Star,
@@ -24,18 +23,25 @@ import {
   LISTING_KIND_LABEL,
   can,
   closedLabel,
+  enquiryCountLine,
   formatDate,
   isListingCurrent,
   isOnceOffKind,
   isReviewedKind,
   listingEnquiryText,
-  telLink,
   todayIn,
   uuid,
-  whatsappLink,
 } from '@compences/core';
 import { requireCommunity } from '@/lib/auth';
-import { getListing, getListingReviews, getListings, getVendorEvents } from '@/lib/market';
+import {
+  getEnquiryCounts,
+  getListing,
+  getListingReviews,
+  getListings,
+  getMyEnquiry,
+  getShopItems,
+  getVendorEvents,
+} from '@/lib/market';
 import { PageBody, PageHeader } from '@/components/page-header';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Button, ButtonLink, buttonClass } from '@/components/ui/button';
@@ -59,6 +65,8 @@ import {
   setListingPaused,
 } from '../actions';
 import { ReviewForm, TakeDownForm } from './listing-forms';
+import { ContactButtons } from './contact-buttons';
+import { ShopItems } from './shop-items';
 import { ReportControls } from '@/components/report-forms';
 
 export const metadata = { title: 'Marketplace' };
@@ -68,9 +76,12 @@ export const metadata = { title: 'Marketplace' };
  * neighbours made of it.
  *
  * Call and WhatsApp are links, not a form: the conversation happens on the
- * phone, as it would have anyway, and nothing about it passes through here.
+ * phone, as it would have anyway, and what is said never passes through here.
  * WhatsApp opens with a line saying where they saw it, so a seller with two
- * hundred contacts knows which ad the message is about.
+ * hundred contacts knows which ad the message is about. Since 1213.0100 the
+ * tap itself is noted — that it happened, not what followed — so the seller
+ * sees how many neighbours got in touch (never who), and the neighbour is
+ * asked a few days later how it was. A shop also lists what it sells.
  *
  * Notifications about a listing (a new review, a take-down) land here, so the
  * seller sees the same page a neighbour does, with their own controls on top.
@@ -94,24 +105,28 @@ export default async function ListingPage(props: PageProps<'/app/[community]/mar
   const listing = await getListing(community.id, listingId);
   if (!listing) notFound();
   const reviewed = isReviewedKind(listing.kind);
-  const [reviews, vendorFor, everything] = await Promise.all([
+  const isMine = listing.membershipId === membership.id;
+  const business = listing.kind === 'business';
+  // Who keeps it up to date: its seller, or for a business anyone on staff
+  // or the committee.
+  const mayManage = isMine || (business && can(role, 'marketplace:business'));
+  const [reviews, vendorFor, everything, enquiries, myEnquiry, shopItems] = await Promise.all([
     reviewed ? getListingReviews(listing.id) : [],
     getVendorEvents(listing.id),
     // The seller's shop and the rest of what they sell: the board is read
     // once per request (cached), so this costs no more than the board does.
     listing.kind === 'business' ? [] : getListings(community.id),
+    mayManage ? getEnquiryCounts([listing.id]) : null,
+    reviewed && !isMine ? getMyEnquiry(listing.id, membership.id) : null,
+    listing.kind === 'shop' ? getShopItems(listing.id) : [],
   ]);
+  const enquiryCount = enquiries?.get(listing.id) ?? null;
 
   const base = `/app/${community.slug}`;
   const board = `${base}/market`;
   const today = todayIn(community.timezone);
-  const isMine = listing.membershipId === membership.id;
   const canModerate = can(role, 'marketplace:moderate');
-  const business = listing.kind === 'business';
   const onceOff = isOnceOffKind(listing.kind);
-  // Who keeps it up to date: its seller, or for a business anyone on staff
-  // or the committee.
-  const mayManage = isMine || (business && can(role, 'marketplace:business'));
   const closed = Boolean(listing.closedAt) && listing.status !== 'removed';
   const current = isListingCurrent(
     { status: listing.status, available_until: listing.availableUntil },
@@ -294,27 +309,12 @@ export default async function ListingPage(props: PageProps<'/app/[community]/mar
               ) : null}
 
               {!isMine && current ? (
-                <div className="border-border-base flex flex-wrap items-center gap-2 border-t pt-4">
-                  <a href={telLink(listing.contactPhone)} className={buttonClass('primary', 'md')}>
-                    <Phone className="size-4" aria-hidden="true" />
-                    Call
-                  </a>
-                  {listing.onWhatsapp ? (
-                    <a
-                      href={whatsappLink(
-                        listing.contactPhone,
-                        listingEnquiryText(listing.title, community.name, listing.kind),
-                      )}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={buttonClass('secondary', 'md')}
-                    >
-                      <MessageCircle className="size-4" aria-hidden="true" />
-                      WhatsApp
-                    </a>
-                  ) : null}
-                  <span className="text-ink-subtle font-mono text-xs">{listing.contactPhone}</span>
-                </div>
+                <ContactButtons
+                  listingId={listing.id}
+                  phone={listing.contactPhone}
+                  onWhatsapp={listing.onWhatsapp}
+                  enquiryText={listingEnquiryText(listing.title, community.name, listing.kind)}
+                />
               ) : null}
             </CardBody>
           </Card>
@@ -339,6 +339,23 @@ export default async function ListingPage(props: PageProps<'/app/[community]/mar
                         : 'Change it, pause it while you are away, or remove it for good.'
                 }
               />
+              {enquiryCount && listing.status !== 'removed' ? (
+                <CardBody className="border-border-base border-b">
+                  <p className="text-ink inline-flex items-start gap-2 text-sm">
+                    <MessageSquareText
+                      className="text-ink-subtle mt-0.5 size-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {enquiryCountLine(enquiryCount.thisWeek, enquiryCount.total)}
+                      <span className="text-ink-subtle block text-xs">
+                        Counted when a neighbour taps Call or WhatsApp here. Only you
+                        {business ? ', staff and the committee' : ''} see this, and never who.
+                      </span>
+                    </span>
+                  </p>
+                </CardBody>
+              ) : null}
               <CardBody className="flex flex-wrap items-center gap-2">
                 {listing.status !== 'removed' ? (
                   <ButtonLink href={`${board}/${listing.id}/edit`} size="sm" variant="secondary">
@@ -460,7 +477,11 @@ export default async function ListingPage(props: PageProps<'/app/[community]/mar
               {canReview ? (
                 <CardBody className="border-border-base border-b">
                   <p className="text-ink mb-3 text-sm font-medium">
-                    {mine ? 'Your review' : 'Bought from them? Tell your neighbours.'}
+                    {mine
+                      ? 'Your review'
+                      : myEnquiry
+                        ? `You got in touch on ${formatDate(myEnquiry.firstAt.slice(0, 10))}. How was it?`
+                        : 'Bought from them? Tell your neighbours.'}
                   </p>
                   <ReviewForm
                     // A fresh form once the review it was showing is deleted,
@@ -539,6 +560,17 @@ export default async function ListingPage(props: PageProps<'/app/[community]/mar
                 />
               ) : null}
             </Card>
+          ) : null}
+
+          {listing.kind === 'shop' ? (
+            <ShopItems
+              slug={slug}
+              listingId={listing.id}
+              title={listing.title}
+              items={shopItems}
+              owner={isMine && listing.status !== 'removed'}
+              photoFolder={`${community.id}/${membership.id}`}
+            />
           ) : null}
 
           {shopListings.length ? (

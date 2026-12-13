@@ -322,6 +322,46 @@ export const eventVendorSchema = z.object({
 });
 
 /**
+ * One thing a shop sells (1213.0100): a name, a price in the seller's words,
+ * a photo, and whether it is available today. Something sold out stays on the
+ * list, greyed, rather than vanishing and coming back.
+ */
+export const MAX_SHOP_ITEMS = 60;
+
+export const shopItemSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Name the item in a word or two')
+    .max(80, 'Keep the name under 80 characters'),
+  description: optionalText(300, 'Keep the details under 300 characters'),
+  price_note: optionalText(40, 'Keep the price under 40 characters'),
+  available: z
+    .union([z.boolean(), z.literal('on'), z.literal('true'), z.literal('false'), z.literal('')])
+    .optional()
+    .transform((value) => value === true || value === 'on' || value === 'true'),
+});
+
+export type ShopItemInput = z.infer<typeof shopItemSchema>;
+
+/** How a neighbour got in touch: what record_listing_enquiry() accepts. */
+export type EnquiryChannel = 'call' | 'whatsapp';
+
+/**
+ * What a seller is told about who got in touch: how many neighbours, never
+ * who. "3 neighbours got in touch this week, 12 in all."
+ */
+export function enquiryCountLine(thisWeek: number, total: number): string {
+  if (!total) return 'Nobody has got in touch from here yet.';
+  const people = (n: number) => `${n} ${n === 1 ? 'neighbour' : 'neighbours'}`;
+  if (thisWeek === total) {
+    return `${people(total)} got in touch this week.`;
+  }
+  if (!thisWeek) return `${people(total)} got in touch, none of them this week.`;
+  return `${people(thisWeek)} got in touch this week, ${total} in all.`;
+}
+
+/**
  * Whether a listing is still on offer on a given day. A seasonal listing
  * (crackers before Diwali) carries the last day it applies; after that it
  * leaves the board without its seller having to remember to take it down.

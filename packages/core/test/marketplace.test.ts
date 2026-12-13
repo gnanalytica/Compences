@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { can } from '../src/roles';
 import { notificationAppRoute, notificationWebPath } from '../src/notifications';
 import {
+  enquiryCountLine,
+  shopItemSchema,
   KIND_CATEGORIES,
   LISTING_CATEGORIES,
   LISTING_CATEGORY_HINT,
@@ -252,5 +254,38 @@ describe('marketplace notifications', () => {
     expect(notificationWebPath({ screen: 'market', community_slug: 'green-valley' })).toBe(
       '/app/green-valley/market',
     );
+  });
+  it('asking how it was goes straight to the stars', () => {
+    const prompt = { ...data, review: true };
+    expect(notificationWebPath(prompt)).toBe('/app/green-valley/market/abc#reviews');
+    expect(notificationAppRoute(prompt)).toBe('/listing/abc?review=1');
+  });
+});
+
+describe('who got in touch', () => {
+  it('tells a seller how many, in words', () => {
+    expect(enquiryCountLine(0, 0)).toBe('Nobody has got in touch from here yet.');
+    expect(enquiryCountLine(1, 1)).toBe('1 neighbour got in touch this week.');
+    expect(enquiryCountLine(3, 12)).toBe('3 neighbours got in touch this week, 12 in all.');
+    expect(enquiryCountLine(0, 2)).toBe('2 neighbours got in touch, none of them this week.');
+  });
+});
+
+describe('shop items', () => {
+  it('trims what the owner typed and reads a checkbox as available', () => {
+    const parsed = shopItemSchema.parse({
+      name: '  Idli batter ',
+      price_note: '₹90 a kg',
+      description: '',
+      available: 'on',
+    });
+    expect(parsed).toEqual({
+      name: 'Idli batter',
+      price_note: '₹90 a kg',
+      description: null,
+      available: true,
+    });
+    expect(shopItemSchema.parse({ name: 'Podi' }).available).toBe(false);
+    expect(shopItemSchema.safeParse({ name: 'x' }).success).toBe(false);
   });
 });

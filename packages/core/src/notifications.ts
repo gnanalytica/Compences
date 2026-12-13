@@ -38,7 +38,11 @@ export function notificationWebPath(data: NotificationData | null | undefined): 
       return `${base}/todo`;
     case 'listing': {
       const listing = typeof data?.listing_id === 'string' ? data.listing_id : null;
-      return listing ? `${base}/market/${listing}` : `${base}/market`;
+      if (!listing) return `${base}/market`;
+      // Asked how it was (1213.0100): straight to the stars.
+      return data?.review === true
+        ? `${base}/market/${listing}#reviews`
+        : `${base}/market/${listing}`;
     }
     case 'market':
       return `${base}/market`;
@@ -74,7 +78,8 @@ export function notificationAppRoute(data: NotificationData | null | undefined):
       return '/manage';
     case 'listing': {
       const listing = typeof data?.listing_id === 'string' ? data.listing_id : null;
-      return listing ? `/listing/${listing}` : '/market';
+      if (!listing) return '/market';
+      return data?.review === true ? `/listing/${listing}?review=1` : `/listing/${listing}`;
     }
     case 'market':
       return '/market';

@@ -332,3 +332,75 @@ export async function getUnitOptions(unitIds: string[]) {
     .map((unit) => ({ id: unit.id, label: unitLabel(unit) }))
     .sort((a, b) => a.label.localeCompare(b.label));
 }
+
+/**
+ * How many neighbours got in touch about each listing the viewer keeps up to
+ * date (1213.0100): this week and in all. The database answers only for the
+ * viewer's own listings, and for staff and the committee the outside
+ * businesses; anything else is simply missing from the map.
+ */
+export const getEnquiryCounts = cache(
+  async (listingIds: string[]): Promise<Map<string, { thisWeek: number; total: number }>> => {
+    const counts = new Map<string, { thisWeek: number; total: number }>();
+    if (!listingIds.length) return counts;
+    const supabase = await getSupabase();
+    const { data, error } = await supabase.rpc('listing_enquiry_counts', {
+      p_listing_ids: listingIds,
+    });
+    if (error) console.error('[compences] read failed: enquiry counts', error.code, error.message);
+    for (const row of data ?? []) {
+      if (!row.listing_id) continue;
+      counts.set(row.listing_id, { thisWeek: row.this_week ?? 0, total: row.total ?? 0 });
+    }
+    return counts;
+  },
+);
+
+/** When the viewer first got in touch about a listing, or null if they never have. */
+export const getMyEnquiry = cache(
+  async (listingId: string, membershipId: string): Promise<{ firstAt: string } | null> => {
+    const supabase = await getSupabase();
+    const { data } = await supabase
+      .from('listing_enquiries')
+      .select('first_at')
+      .eq('listing_id', listingId)
+      .eq('membership_id', membershipId)
+      .maybeSingle();
+    return data ? { firstAt: data.first_at } : null;
+  },
+);
+
+export type ShopItem = {
+  id: string;
+  name: string;
+  description: string | null;
+  priceNote: string | null;
+  available: boolean;
+  photoPath: string | null;
+  photoUrl: string | null;
+};
+
+/** What a shop sells, in the owner's order, each with a link to its photo. */
+export const getShopItems = cache(async (listingId: string): Promise<ShopItem[]> => {
+  const supabase = await getSupabase();
+  const result = await supabase
+    .from('shop_items')
+    .select('id, name, description, price_note, available, photo_path')
+    .eq('listing_id', listingId)
+    .order('position')
+    .order('created_at');
+  const rows = rowsOf(result, 'shop_items');
+  const photos = await fileUrls(
+    'listing-photos',
+    rows.flatMap((row) => (row.photo_path ? [row.photo_path] : [])),
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    priceNote: row.price_note,
+    available: row.available,
+    photoPath: row.photo_path,
+    photoUrl: row.photo_path ? (photos.get(row.photo_path) ?? null) : null,
+  }));
+});
