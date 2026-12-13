@@ -10,9 +10,9 @@ import { color, fontFamily, sec } from './theme';
  * every tool name and scope below is in `apps/web/src/lib/api/mcp-tools.ts`.
  * Nothing here is a capability the product does not have.
  *
- * A WhatsApp scene used to sit above this one. It came out because the bot is
- * still in beta, and a demo that shows a beta surface beside shipped ones is
- * making a promise on its behalf.
+ * A WhatsApp scene used to sit above this one. It came out because the bot was
+ * never shipped (it was removed on 13 December 2026), and a demo that shows it
+ * beside shipped surfaces would be making a promise on its behalf.
  */
 
 /** Eased 0→1 over a window, so nothing snaps into place. */

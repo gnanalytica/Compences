@@ -103,11 +103,6 @@ export default function DeleteAccountPage() {
           rely on, and a total that changes when somebody leaves is not a record. What is kept is
           the money, not you — the rows no longer name you or link to your account.
         </p>
-        <p>
-          Messages you exchanged with the {LEGAL.product} WhatsApp bot are kept as operational
-          records with your phone number but without the link to your account. We will delete those
-          too on request.
-        </p>
       </LegalSection>
 
       <LegalSection id="committee" title="If you run a society">

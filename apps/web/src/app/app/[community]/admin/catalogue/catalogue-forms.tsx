@@ -59,8 +59,8 @@ function ItemFields({
 }) {
   return (
     <>
-      {/* An item's emoji only reaches the WhatsApp bot's messages now, so it
-          is kept as it was rather than asked for. */}
+      {/* An item's emoji is no longer shown anywhere, so it is kept as it was
+          rather than asked for. */}
       <input type="hidden" name="emoji" value={item?.emoji ?? ''} />
       <div className="min-w-44 flex-1">
         <Field label="Name" htmlFor={`${prefix}-label`} error={state.fieldErrors?.label} required>
