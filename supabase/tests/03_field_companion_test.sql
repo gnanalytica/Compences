@@ -613,3 +613,64 @@ select test.eq(
      join public.fc_links l on l.id = s.link_id
     where l.fc_link_id = 'fa000000-0000-4000-8000-000000000001'),
   0, 'its secret is destroyed');
+
+-- ---------------------------------------------------------------------------
+-- The committee's card: link again, see it, audit it
+-- ---------------------------------------------------------------------------
+-- Admin → Integrations reads the link with the member's own session, and the
+-- server action stores and ends it with the service role, writing an
+-- audit_logs row each time.
+select test.act_as('f1000000-0000-4000-8000-000000000002');
+select test.eq(test.visible('select 1 from public.fc_links'), 0::bigint,
+  'staff cannot see the society''s link either; the card is the committee''s');
+reset role;
+
+set role service_role;
+select test.ok(
+  public.fc_store_link('f2000000-0000-4000-8000-000000000001', :'cora',
+    'fa000000-0000-4000-8000-000000000003', 'Gnanalytica', repeat('12', 32)) is not null,
+  'once a link has ended, the committee can link again');
+select test.eq(
+  (select count(*)::int from public.fc_links
+    where community_id = 'f2000000-0000-4000-8000-000000000001' and revoked_at is null),
+  1, 'and there is again exactly one live link, the new one');
+-- Refused for the role, not merely because the other society is linked.
+do $$
+begin
+  perform public.fc_store_link('f2000000-0000-4000-8000-000000000002',
+    (select id from public.memberships
+      where user_id = 'f1000000-0000-4000-8000-000000000003'
+        and community_id = 'f2000000-0000-4000-8000-000000000001'),
+    'fa000000-0000-4000-8000-000000000004', 'Gnanalytica', repeat('34', 32));
+  insert into test.results (label, passed, detail)
+  values ('a committee member of one society cannot link another', false, 'it linked');
+exception
+  when insufficient_privilege then
+    insert into test.results (label, passed, detail)
+    values ('a committee member of one society cannot link another', true, sqlerrm);
+  when others then
+    insert into test.results (label, passed, detail)
+    values ('a committee member of one society cannot link another', false, sqlstate || ' ' || sqlerrm);
+end;
+$$;
+insert into public.audit_logs (community_id, actor_user_id, action, entity_type, entity_id, channel, metadata)
+select 'f2000000-0000-4000-8000-000000000001', 'f1000000-0000-4000-8000-000000000003',
+       'fc_link.linked', 'fc_link', l.id, 'web',
+       jsonb_build_object('fc_link_id', l.fc_link_id, 'fc_org_name', l.fc_org_name)
+  from public.fc_links l
+ where l.fc_link_id = 'fa000000-0000-4000-8000-000000000003';
+reset role;
+
+select test.act_as('f1000000-0000-4000-8000-000000000003');
+select test.eq(
+  test.visible($q$select 1 from public.audit_logs where action = 'fc_link.linked'$q$), 1::bigint,
+  'the committee sees who linked Field Companion');
+select test.act_as('f1000000-0000-4000-8000-000000000001');
+select test.eq(
+  test.visible($q$select 1 from public.audit_logs where action = 'fc_link.linked'$q$), 0::bigint,
+  'a resident does not');
+select test.raises(
+  $q$insert into public.audit_logs (community_id, action) values
+       ('f2000000-0000-4000-8000-000000000001', 'fc_link.linked')$q$,
+  'nor can a member write an audit row of their own');
+reset role;

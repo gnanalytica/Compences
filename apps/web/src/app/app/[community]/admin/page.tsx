@@ -4,6 +4,7 @@ import {
   CalendarDays,
   ClipboardCheck,
   Library,
+  Plug,
   Plus,
   Send,
   Settings2,
@@ -66,6 +67,7 @@ export default async function ConsolePage(props: PageProps<'/app/[community]/adm
       icon: Settings2,
       show: committee,
     },
+    { href: `${base}/admin/integrations`, label: 'Integrations', icon: Plug, show: committee },
   ].filter((item) => item.show);
 
   return (
