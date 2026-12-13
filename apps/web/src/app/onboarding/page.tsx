@@ -7,6 +7,7 @@ import { getMemberships, getProfile, requireUser } from '@/lib/auth';
 import { getSupabase } from '@/lib/supabase/server';
 import { Card, CardBody } from '@/components/ui/card';
 import { Button, ButtonLink } from '@/components/ui/button';
+import { propalanceUrl } from '@/lib/propalance/handover';
 import { CreateFlow } from './create-flow';
 import { InviteFlow } from './invite-flow';
 import { JoinFlow } from './join-flow';
@@ -136,7 +137,7 @@ export default async function OnboardingPage(props: PageProps<'/onboarding'>) {
               <p className="text-ink-muted mt-1.5 mb-6 text-sm">
                 A few details now. Flats, categories and your UPI ID come next.
               </p>
-              <CreateFlow />
+              <CreateFlow handoverAvailable={propalanceUrl() !== null} />
               <p className="text-ink-muted mt-5 text-center text-sm">
                 Already on Compences?{' '}
                 <Link href="/onboarding?mode=join" className="text-accent hover:underline">

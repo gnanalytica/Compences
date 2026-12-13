@@ -241,6 +241,34 @@ See [`docs/api.md`](docs/api.md) for the endpoints and scopes.
 
 ---
 
+## Field Companion and Propalance
+
+Two optional links to sister apps, each switched on by one environment
+variable (names in `.env.example`; neither holds a secret).
+
+**Field Companion** (`FIELD_COMPANION_URL`) is the WhatsApp assistant. A
+committee member links the society in **Admin → Integrations → Field
+Companion** with a one-time code (`CP-XXXX-XXXX`) from a Field Companion
+admin. The link gets its own secret, kept in `fc_link_secrets`, where only the
+service role can read it, and every request either way is signed with it.
+Field Companion then calls `/api/fc/*` for one member at a time: the database
+checks the membership, the member's phone and their role again on every call,
+and nothing from chat moves money, approves anything or votes. Unlink on the
+same card; it ends the link here even if Field Companion cannot be reached.
+Residents only reach Field Companion once it turns residents on for its
+organisation.
+
+**Propalance** (`PROPALANCE_URL`) is the builder's app. When it is set,
+**Start your society** offers an optional **Builder handover code**
+(`HO-XXXX-XXXX`): the founder sees the project's name, city and number of
+flats, and the society is created with those flats already in it. Only the
+project and its flats come across, never a buyer.
+
+See [`docs/api.md`](docs/api.md#field-companion-apifc) for the shapes and the
+signing.
+
+---
+
 ## Mobile builds
 
 ```bash

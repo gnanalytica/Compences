@@ -18,6 +18,16 @@ import {
 import { getSupabase } from '@/lib/supabase/server';
 import { requireUser } from '@/lib/auth';
 import { fieldErrors, friendlyDbError, type ActionState } from '@/lib/action-state';
+import { insertMissingFlats } from '@/lib/units';
+import {
+  HANDOVER_MESSAGES,
+  askHandover,
+  describeHandover,
+  finishHandover,
+  normaliseHandoverCode,
+  propalanceUrl,
+  type Handover,
+} from '@/lib/propalance/handover';
 
 /**
  * Joining a society: one society code for everyone, one request.
@@ -138,6 +148,55 @@ export async function withdrawJoinRequest(formData: FormData): Promise<void> {
 }
 
 /**
+ * A builder's handover code, looked at before the society exists. Shows the
+ * founder the project and how many flats would come with it; files nothing and
+ * uses nothing up. The flats themselves are fetched again when the society is
+ * created, so nothing the browser sends back is taken as a flat.
+ */
+export type HandoverState = ActionState & {
+  code?: string;
+  preview?: {
+    name: string;
+    city: string | null;
+    address: string | null;
+    pincode: string | null;
+    flats: number;
+    summary: string;
+    skipped: number;
+  };
+};
+
+export async function checkHandoverCode(
+  _prev: HandoverState,
+  formData: FormData,
+): Promise<HandoverState> {
+  await requireUser();
+
+  const result = await askHandover(formData.get('handover_code'), { baseUrl: propalanceUrl() });
+  if (!result.ok) {
+    return result.reason === 'invalid_code' || result.reason === 'not_found'
+      ? { fieldErrors: { handover_code: HANDOVER_MESSAGES[result.reason] } }
+      : { error: HANDOVER_MESSAGES[result.reason] };
+  }
+
+  const { project, flats, skipped } = result.handover;
+  return {
+    code: normaliseHandoverCode(formData.get('handover_code')) ?? undefined,
+    preview: {
+      name: project.name,
+      city: project.city,
+      // The locality is how people name the place; the address says it best
+      // with the locality in front when both are there.
+      address: [project.locality, project.address].filter(Boolean).join(', ') || null,
+      pincode: project.pincode,
+      flats: flats.length,
+      summary: describeHandover(result.handover),
+      skipped,
+    },
+  };
+}
+
+/**
  * Founding a society. The committee member who does this becomes its first
  * committee member and lands on the setup checklist.
  *
@@ -145,8 +204,22 @@ export async function withdrawJoinRequest(formData: FormData): Promise<void> {
  * none of which are sent from here: the founder comes from the session, so a
  * forged form cannot put someone else's name on a society, or this account's
  * name on someone else's.
+ *
+ * With a builder's handover code, the code is checked again first (a society
+ * is not made on the strength of a code that has since been used), and the
+ * project's flats are added once the society exists. If that last part goes
+ * wrong the society stays, and the founder is told what did not happen
+ * instead of being sent on as if all was well.
  */
-export async function createSociety(_prev: ActionState, formData: FormData): Promise<ActionState> {
+export type CreateSocietyState = ActionState & {
+  /** Set when the society exists but the handover did not fully finish. */
+  created?: { slug: string; note: string };
+};
+
+export async function createSociety(
+  _prev: CreateSocietyState,
+  formData: FormData,
+): Promise<CreateSocietyState> {
   await requireUser();
 
   const parsed = foundSocietySchema.safeParse({
@@ -158,6 +231,14 @@ export async function createSociety(_prev: ActionState, formData: FormData): Pro
     flat: String(formData.get('flat') ?? ''),
   });
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+
+  const handoverCode = String(formData.get('handover_code') ?? '').trim();
+  let handover: Handover | null = null;
+  if (handoverCode) {
+    const preview = await askHandover(handoverCode, { baseUrl: propalanceUrl() });
+    if (!preview.ok) return { error: HANDOVER_MESSAGES[preview.reason] };
+    handover = preview.handover;
+  }
 
   const supabase = await getSupabase();
   const { data, error } = await supabase.rpc('create_society', {
@@ -184,6 +265,20 @@ export async function createSociety(_prev: ActionState, formData: FormData): Pro
       return { fieldErrors: { flat: foundSocietyMessage(row.status) } };
     }
     return { error: foundSocietyMessage(row?.status ?? '') };
+  }
+
+  if (handover && row.community_id) {
+    const communityId = row.community_id;
+    const finished = await finishHandover(
+      { code: handoverCode, handover, communityId, societyName: parsed.data.name },
+      {
+        baseUrl: propalanceUrl(),
+        // The founder is now the committee, so their own session may add
+        // flats, exactly as Admin → Flats does.
+        insertFlats: (rows) => insertMissingFlats(supabase, communityId, rows),
+      },
+    );
+    if (!finished.ok) return { created: { slug: row.slug, note: finished.message } };
   }
 
   // The welcome card on the society's home page takes it from here.

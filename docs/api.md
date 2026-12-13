@@ -8,6 +8,12 @@ Two doors into the same data, both at `https://<your-host>`:
 Both accept either an **API key** or a **user token**, and neither is a way
 around row-level security for a signed-in user.
 
+A third, **`/api/fc/*`**, is only for Field Companion, the WhatsApp assistant,
+and only once a society's committee has linked it; see
+[Field Companion](#field-companion-apifc) below. The
+[builder handover](#builder-handover-propalance) is how a society can start
+with its flats from Propalance.
+
 ---
 
 ## Authentication
@@ -351,3 +357,152 @@ The server's `initialize` response says so in its instructions, but scope keys
 to what the integration actually needs: the read-only set is enough for
 "how much have we raised and what's still unticked?", which is what most
 assistants are actually asked.
+
+---
+
+## Field Companion (`/api/fc/*`)
+
+Field Companion is the WhatsApp assistant. A society that links it lets its
+residents, staff and committee ask about the society on WhatsApp. This door is
+for Field Companion's server alone: it takes neither API keys nor user tokens,
+only requests signed with the secret of a live link.
+
+### Linking
+
+1. A Field Companion admin makes a one-time code, `CP-XXXX-XXXX`, valid for
+   30 minutes.
+2. A committee member enters it in **Admin → Integrations → Field Companion**.
+   The page says what will be shared before the code is typed in.
+3. Compences redeems it, unsigned (the code is the credential):
+
+   ```
+   POST {FIELD_COMPANION_URL}/webhooks/compences/link
+   {"code": "CP-XXXX-XXXX", "communityId": "<uuid>", "communityName": "<society>"}
+   → 200 {"linkId": "<uuid>", "orgName": "<organisation>", "secret": "<64 hex>"}
+     404 unknown, used or expired · 409 already_linked · 429 too many tries
+   ```
+
+4. The link is stored in `fc_links`, which the committee can read, and the
+   secret in `fc_link_secrets`, which only the service role can read. An
+   `audit_logs` row (`fc_link.linked`) records who linked it. If the link
+   cannot be stored, Compences tells Field Companion to unlink again at once,
+   so no live link is left whose secret nobody holds.
+
+A society has at most one live link. Without `FIELD_COMPANION_URL` the card
+says linking isn't available, and an existing link can still be ended.
+
+**Unlinking** from Compences sends a signed
+`POST {FIELD_COMPANION_URL}/webhooks/compences/unlink` with body `{}`, then
+ends the link here whatever the answer was: a committee that wants out is not
+kept in by a server it cannot reach. The page says so when Field Companion
+could not be told. Field Companion may also end the link from its side with
+`POST /api/fc/unlink`. Either way the row is kept (who, since when, when it
+ended) and the secret is destroyed (`fc_link.unlinked` in `audit_logs` for an
+unlink made here).
+
+### Signing
+
+The same in both directions:
+
+```
+x-cp-link:       <linkId>
+x-cp-timestamp:  <unix seconds>
+x-cp-signature:  sha256=<hex HMAC-SHA256(secret, "<timestamp>." + raw body)>
+```
+
+The key is the 64-hex secret used as UTF-8 text, not hex-decoded. The signature
+is checked over the exact bytes received, before the body is parsed. A
+timestamp more than 300 seconds from our clock either way, an unknown or ended
+link, or a wrong signature all get the same `401 {"error":"unauthorized"}`.
+Bodies over 1 MB are refused. Both the signer and the verifier live in
+`apps/web/src/lib/fc/signing.ts`.
+
+### Who is asking
+
+Every route but `identify` and `unlink` takes `{ref, phone}`: `ref` is
+`m:<membership id>` and `phone` the sender's number in E.164. On every call
+the database checks again that the membership is active in the linked
+society, that the member's profile phone still equals `phone`, and reads the
+role fresh. Any mismatch is `403 {"error":"not_allowed"}`. The society is
+always the link's own; nothing in a body can name another.
+
+| Route                   | Who                   | Answers with                                                                                               |
+| ----------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `POST /api/fc/identify` | Field Companion       | `{people: [{ref, name, role, flat, society}]}` for `{phone}`; a phone two profiles claim names nobody      |
+| `POST /api/fc/me`       | any member            | `{ref, name, role, flat, society, timezone, appUrl}`                                                       |
+| `POST /api/fc/overview` | any member            | upcoming events with their money, the latest notices the role may see, open counts                         |
+| `POST /api/fc/event`    | any member            | one event (`eventId`: id or slug): tasks, activities, volunteer roles; drafts only for staff and committee |
+| `POST /api/fc/mine`     | any member            | the member's own contributions, tasks, sign-ups and volunteering                                           |
+| `POST /api/fc/market`   | any member            | up to 10 listings for `{query, category}`                                                                  |
+| `POST /api/fc/polls`    | any member            | open polls with a link; never a tally, never a vote                                                        |
+| `POST /api/fc/todo`     | staff, committee      | counts and up to 15 items waiting in the to-do list                                                        |
+| `POST /api/fc/money`    | committee             | the society's balance and each event's raised, spent, pending and available                                |
+| `POST /api/fc/act`      | depends on the action | `{ok: true, result, url?}`; see below                                                                      |
+| `POST /api/fc/unlink`   | Field Companion       | `{unlinked: true}`                                                                                         |
+
+Amounts are in paise. Links (`url`, `appUrl`) are absolute.
+
+`/api/fc/act` takes `{ref, phone, requestId, action, ...}`. `requestId` is a
+UUID; a repeat returns the first answer instead of acting twice.
+
+| Action              | Who                                   | Takes                                                        |
+| ------------------- | ------------------------------------- | ------------------------------------------------------------ |
+| `suggest`           | residents, committee                  | `title` (≤80), `details` (≤1000)                             |
+| `register_activity` | residents, committee                  | `activityId`                                                 |
+| `volunteer`         | residents, committee                  | `volunteerRoleId`                                            |
+| `add_task`          | staff, committee                      | `eventId`, `title` (≤120), `dueOn`                           |
+| `update_task`       | staff, committee, the task's assignee | `taskId`, `status`: `todo`, `in_progress`, `done`, `blocked` |
+| `file_expense`      | staff, committee                      | `eventId`, `name` (≤120), `amountPaise`, `vendor`, `note`    |
+
+A refusal is `{error, message}`: 403 `not_allowed`, 404 `not_found`, 409
+`not_possible` or `conflict`, 422 `invalid`.
+
+**What a chat can never do.** Move money, approve anything, or vote. A bill
+filed from chat is always pending, and its answer carries the link where the
+copy is attached and the committee decides. Every function behind these routes
+takes the society and the member explicitly, re-checks the role inside SQL,
+and is executable by the service role alone.
+
+---
+
+## Builder handover (Propalance)
+
+A builder who uses Propalance can hand a project over to the society that
+founds itself on Compences, so its flats do not have to be typed in. No buyer,
+phone number or amount ever comes across: only the project and its flats.
+
+1. The builder makes a one-time code for the project, `HO-XXXX-XXXX`, valid
+   for seven days.
+2. Whoever founds the society enters it in the optional **Builder handover
+   code** step of **Start your society**. The step is hidden when
+   `PROPALANCE_URL` is unset.
+3. Compences asks for a preview, unsigned (the code is the credential):
+
+   ```
+   POST {PROPALANCE_URL}/api/compences/handover
+   {"code": "HO-XXXX-XXXX"}
+   → 200 {"project": {"name", "city", "locality", "address", "pincode"},
+          "flats": [{"block": "<tower name or null>", "number": "<unit>"}]}
+     404 unknown, expired or used · 429 too many tries
+   ```
+
+   The founder sees the project's name, city and number of flats, and chooses
+   to use it. A preview uses nothing up.
+
+4. When the society is created, the preview is fetched again (the flats are
+   never taken from the browser), `create_society` runs as the signed-in
+   founder, and the flats go in through the same path as **Admin → Flats**:
+   the tower is the block, in capitals; the unit is the flat number; a flat
+   the society already has, or one listed twice, is added once. Lists over
+   5,000 flats are refused, as they are in Admin → Flats.
+5. Compences then marks the code used:
+
+   ```
+   POST {PROPALANCE_URL}/api/compences/handover
+   {"code": "HO-XXXX-XXXX", "commit": true, "communityId": "<uuid>", "societyName": "<name>"}
+   ```
+
+If the flats cannot be added, the code is not marked used and the founder is
+told to add flats in Society settings. If marking it used fails, the society
+and its flats stay, and the founder is told the builder may need to use the
+code again; only a count is logged, never the code.
