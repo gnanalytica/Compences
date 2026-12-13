@@ -80,15 +80,15 @@ describe('update notes', () => {
   ];
 
   it('go only to that platform’s phones still behind, counting an unknown build as behind', () => {
-    expect(pushTokensFor({ screen: 'app_update', platform: 'android', build: 14 }, devices)).toEqual(
-      ['old-android', 'unknown-android'],
-    );
+    expect(
+      pushTokensFor({ screen: 'app_update', platform: 'android', build: 14 }, devices),
+    ).toEqual(['old-android', 'unknown-android']);
     expect(pushTokensFor({ screen: 'app_update', platform: 'ios', build: 4 }, devices)).toEqual([
       'old-iphone',
     ]);
-    expect(pushTokensFor({ screen: 'app_update', platform: 'android', build: '14' }, devices)).toEqual(
-      ['old-android', 'unknown-android'],
-    );
+    expect(
+      pushTokensFor({ screen: 'app_update', platform: 'android', build: '14' }, devices),
+    ).toEqual(['old-android', 'unknown-android']);
   });
 
   it('go nowhere when the note does not say which build', () => {

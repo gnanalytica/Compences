@@ -145,7 +145,10 @@ export type PushDevice = {
  * because an old tablet is behind. A phone that never said which build it runs
  * counts as behind.
  */
-export function pushTokensFor(data: NotificationData | null | undefined, devices: PushDevice[]): string[] {
+export function pushTokensFor(
+  data: NotificationData | null | undefined,
+  devices: PushDevice[],
+): string[] {
   if (data?.screen !== 'app_update') return devices.map((device) => device.token);
   const build = typeof data.build === 'number' ? data.build : Number(data.build);
   if (!Number.isFinite(build)) return [];
