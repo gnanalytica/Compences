@@ -336,6 +336,29 @@ export type Database = {
           }
         ]
       }
+      app_releases: {
+        Row: {
+          platform: string
+          latest_build: number
+          minimum_build: number
+          updated_at: string
+        }
+        Insert: {
+          platform: string
+          latest_build: number
+          minimum_build?: number
+          updated_at?: string
+        }
+        Update: {
+          platform?: string
+          latest_build?: number
+          minimum_build?: number
+          updated_at?: string
+        }
+        Relationships: [
+
+        ]
+      }
       apple_refresh_tokens: {
         Row: {
           user_id: string
@@ -1202,6 +1225,7 @@ export type Database = {
           app_version: string | null
           last_seen_at: string
           created_at: string
+          native_build: number | null
         }
         Insert: {
           id?: string
@@ -1211,6 +1235,7 @@ export type Database = {
           app_version?: string | null
           last_seen_at?: string
           created_at?: string
+          native_build?: number | null
         }
         Update: {
           id?: string
@@ -1220,6 +1245,7 @@ export type Database = {
           app_version?: string | null
           last_seen_at?: string
           created_at?: string
+          native_build?: number | null
         }
         Relationships: [
           {
@@ -2187,6 +2213,61 @@ export type Database = {
           }
         ]
       }
+      listing_enquiries: {
+        Row: {
+          id: string
+          community_id: string
+          listing_id: string
+          membership_id: string
+          channel: string
+          first_at: string
+          last_at: string
+          prompted_at: string | null
+        }
+        Insert: {
+          id?: string
+          community_id: string
+          listing_id: string
+          membership_id: string
+          channel: string
+          first_at?: string
+          last_at?: string
+          prompted_at?: string | null
+        }
+        Update: {
+          id?: string
+          community_id?: string
+          listing_id?: string
+          membership_id?: string
+          channel?: string
+          first_at?: string
+          last_at?: string
+          prompted_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "listing_enquiries_community_id_fkey"
+            columns: ["community_id"]
+            isOneToOne: false
+            referencedRelation: "communities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "listing_enquiries_listing_id_fkey"
+            columns: ["listing_id"]
+            isOneToOne: false
+            referencedRelation: "listings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "listing_enquiries_membership_id_fkey"
+            columns: ["membership_id"]
+            isOneToOne: false
+            referencedRelation: "memberships"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       listing_reviews: {
         Row: {
           id: string
@@ -2702,6 +2783,63 @@ export type Database = {
             columns: ["id"]
             isOneToOne: false
             referencedRelation: "users"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      shop_items: {
+        Row: {
+          id: string
+          community_id: string
+          listing_id: string
+          name: string
+          description: string | null
+          price_note: string | null
+          photo_path: string | null
+          available: boolean
+          position: number
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          community_id: string
+          listing_id: string
+          name: string
+          description?: string | null
+          price_note?: string | null
+          photo_path?: string | null
+          available?: boolean
+          position?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          community_id?: string
+          listing_id?: string
+          name?: string
+          description?: string | null
+          price_note?: string | null
+          photo_path?: string | null
+          available?: boolean
+          position?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shop_items_community_id_fkey"
+            columns: ["community_id"]
+            isOneToOne: false
+            referencedRelation: "communities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "shop_items_listing_id_fkey"
+            columns: ["listing_id"]
+            isOneToOne: false
+            referencedRelation: "listings"
             referencedColumns: ["id"]
           }
         ]
@@ -3596,6 +3734,16 @@ export type Database = {
         email: string | null
       }[]
       }
+      listing_enquiry_counts: {
+        Args: {
+        p_listing_ids: string[]
+      }
+        Returns: {
+        listing_id: string | null
+        this_week: number | null
+        total: number | null
+      }[]
+      }
       mark_notifications_read: {
         Args: {
         p_ids?: string[]
@@ -3657,6 +3805,13 @@ export type Database = {
       }
         Returns: Database["public"]["Tables"]["contributions"]["Row"]
       }
+      record_listing_enquiry: {
+        Args: {
+        p_listing_id: string
+        p_channel: string
+      }
+        Returns: undefined
+      }
       record_society_expense: {
         Args: {
         p_community_id: string
@@ -3682,6 +3837,15 @@ export type Database = {
         role: Database["public"]["Enums"]["member_role"] | null
         unit_id: string | null
       }[]
+      }
+      register_push_token: {
+        Args: {
+        p_token: string
+        p_platform: string
+        p_app_version: string
+        p_native_build: number
+      }
+        Returns: undefined
       }
       reports_to_review: {
         Args: {

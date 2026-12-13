@@ -5174,3 +5174,310 @@ reset role;
 select test.eq(
   (select count(*)::int from public.listings where id = 'dddddddd-0000-4000-8000-000000000105'),
   0, 'and staff can delete a business somebody else added');
+
+-- ============================================================================
+-- 1213.0100 — who got in touch, how was it, and what a shop sells
+-- ============================================================================
+-- Ismail sells brownies (an offer), a cycle (a sale) and runs Ismail's
+-- Kitchen. Hana, Asha and Bala get in touch; Esha keeps Ravi the electrician
+-- up to date.
+
+-- Getting in touch is noted once per neighbour per listing.
+select test.act_as('88888888-8888-4888-8888-888888888888');
+select public.record_listing_enquiry('dddddddd-0000-4000-8000-000000000106', 'whatsapp');
+select public.record_listing_enquiry('dddddddd-0000-4000-8000-000000000106', 'call');
+select test.eq(
+  test.visible($q$select 1 from public.listing_enquiries where listing_id = 'dddddddd-0000-4000-8000-000000000106'$q$),
+  1::bigint, 'a neighbour who taps Call and then WhatsApp is one neighbour who got in touch');
+select test.eq(
+  (select channel from public.listing_enquiries where listing_id = 'dddddddd-0000-4000-8000-000000000106'),
+  'call', 'and they can see their own, last way of getting in touch included');
+select public.record_listing_enquiry('dddddddd-0000-4000-8000-000000000102', 'whatsapp');
+select test.raises(
+  $q$insert into public.listing_enquiries (community_id, listing_id, membership_id, channel)
+     select 'aaaaaaaa-0000-4000-8000-000000000001', 'dddddddd-0000-4000-8000-000000000101',
+            app.my_membership_id('aaaaaaaa-0000-4000-8000-000000000001'), 'call'$q$,
+  'nobody writes an enquiry except by tapping');
+select test.raises(
+  $q$select public.record_listing_enquiry('dddddddd-0000-4000-8000-000000000106', 'carrier pigeon')$q$,
+  'an enquiry is a call or a WhatsApp');
+select test.eq(
+  (select count(*)::int from public.listing_enquiry_counts(array['dddddddd-0000-4000-8000-000000000106']::uuid[])),
+  0, 'a neighbour gets no counts for somebody else''s listing');
+reset role;
+
+select test.act_as('b9b9b9b9-b9b9-4b9b-8b9b-b9b9b9b9b9b9');
+select public.record_listing_enquiry('dddddddd-0000-4000-8000-000000000106', 'call');
+select public.record_listing_enquiry('dddddddd-0000-4000-8000-0000000000c1', 'call');
+reset role;
+select test.eq(
+  (select count(*)::int from public.listing_enquiries
+    where membership_id = test.member('b9b9b9b9-b9b9-4b9b-8b9b-b9b9b9b9b9b9')),
+  0, 'calling your own listing, or one taken down, is not an enquiry');
+
+select test.act_as('b9b9b9b9-b9b9-4b9b-8b9b-b9b9b9b9b9b9');
+select test.eq(test.visible('select 1 from public.listing_enquiries'), 0::bigint,
+  'a seller cannot see who got in touch');
+select test.eq(
+  (select string_agg(this_week || '/' || total, ',' order by listing_id)
+     from public.listing_enquiry_counts(array['dddddddd-0000-4000-8000-000000000106',
+                                              'dddddddd-0000-4000-8000-000000000102',
+                                              'dddddddd-0000-4000-8000-000000000104']::uuid[])),
+  '1/1,1/1', 'only how many, this week and in all, and only for their own listings');
+reset role;
+
+-- Staff and the committee see the counts for an outside business.
+select test.act_as('11111111-1111-4111-8111-111111111111');
+select public.record_listing_enquiry('dddddddd-0000-4000-8000-000000000103', 'call');
+select public.record_listing_enquiry('dddddddd-0000-4000-8000-000000000101', 'whatsapp');
+reset role;
+select test.act_as('55555555-5555-4555-8555-555555555555');
+select test.eq(
+  (select total from public.listing_enquiry_counts(array['dddddddd-0000-4000-8000-000000000103']::uuid[])),
+  1, 'staff see how many got in touch with a business the committee recommends');
+reset role;
+
+-- Asking how it was. Bala got in touch about the brownies too, then blocked
+-- Ismail; and about the kitchen only today.
+select test.act_as('22222222-2222-4222-8222-222222222222');
+select public.record_listing_enquiry('dddddddd-0000-4000-8000-000000000106', 'whatsapp');
+insert into public.member_blocks (community_id, blocker_id, blocked_id)
+select 'aaaaaaaa-0000-4000-8000-000000000001',
+       app.my_membership_id('aaaaaaaa-0000-4000-8000-000000000001'),
+       test.member('b9b9b9b9-b9b9-4b9b-8b9b-b9b9b9b9b9b9');
+reset role;
+update public.listing_enquiries set first_at = now() - interval '4 days';
+select test.act_as('22222222-2222-4222-8222-222222222222');
+select public.record_listing_enquiry('dddddddd-0000-4000-8000-0000000000a2', 'call');
+reset role;
+select test.act_as('88888888-8888-4888-8888-888888888888');
+select public.record_listing_enquiry('dddddddd-0000-4000-8000-0000000000a2', 'call');
+reset role;
+
+delete from public.notifications;
+-- As pg_cron runs it: nobody signed in.
+select set_config('request.jwt.claims', '', false);
+select test.eq(app.send_review_prompts(), 2,
+  'a few days on, neighbours who got in touch about something reviewable are asked how it was');
+select test.eq(
+  (select string_agg(p.full_name || ': ' || n.title, ' | ' order by p.full_name)
+     from public.notifications n join public.profiles p on p.id = n.user_id
+    where n.kind = 'listing_review_prompt'),
+  'Asha Menon: How was Ravi Electricals & Plumbing? | Hana Iyer: How was Brownies by the box?',
+  'not about a cycle, not when they already reviewed it, not when either blocked the other, not the same day');
+select test.ok(
+  coalesce((select data ->> 'screen' = 'listing'
+                   and data ->> 'listing_id' = 'dddddddd-0000-4000-8000-000000000106'
+                   and (data -> 'review')::boolean
+                   and data ->> 'community_slug' = 'green-valley'
+              from public.notifications
+             where kind = 'listing_review_prompt'
+               and user_id = '88888888-8888-4888-8888-888888888888'), false),
+  'the prompt opens the listing, as any listing notification does, asking for the stars');
+select test.eq(app.send_review_prompts(), 0, 'and nobody is asked twice');
+
+select test.act_as('88888888-8888-4888-8888-888888888888');
+select test.raises('select app.send_review_prompts()', 'a resident cannot send the prompts');
+reset role;
+select test.act_as('22222222-2222-4222-8222-222222222222');
+delete from public.member_blocks
+ where blocker_id = app.my_membership_id('aaaaaaaa-0000-4000-8000-000000000001');
+reset role;
+
+-- What a shop sells.
+select test.act_as('b9b9b9b9-b9b9-4b9b-8b9b-b9b9b9b9b9b9');
+insert into public.shop_items (id, community_id, listing_id, name, price_note, photo_path)
+select 'eeeeeeee-0000-4000-8000-000000000201', 'aaaaaaaa-0000-4000-8000-000000000001',
+       'dddddddd-0000-4000-8000-000000000102', '  Idli batter  ', '₹90 a kg',
+       'aaaaaaaa-0000-4000-8000-000000000001/'
+         || app.my_membership_id('aaaaaaaa-0000-4000-8000-000000000001') || '/batter.jpg';
+insert into public.shop_items (listing_id, community_id, name, price_note, available, position)
+values ('dddddddd-0000-4000-8000-000000000102', 'aaaaaaaa-0000-4000-8000-000000000001',
+        'Gunpowder podi', '₹120 for 250 g', false, 1);
+select test.eq(
+  (select string_agg(name || ' ' || coalesce(price_note, '') || ' ' || available, ' | ' order by position)
+     from public.shop_items where listing_id = 'dddddddd-0000-4000-8000-000000000102'),
+  'Idli batter ₹90 a kg true | Gunpowder podi ₹120 for 250 g false',
+  'a shop owner can list what they sell, with prices, and say what is not available today');
+select test.raises(
+  $q$insert into public.shop_items (listing_id, community_id, name)
+     values ('dddddddd-0000-4000-8000-000000000106', 'aaaaaaaa-0000-4000-8000-000000000001', 'Walnut brownie')$q$,
+  'items belong to a shop, not to an offer');
+select test.raises(
+  $q$insert into public.shop_items (listing_id, community_id, name, photo_path)
+     values ('dddddddd-0000-4000-8000-000000000102', 'aaaaaaaa-0000-4000-8000-000000000001',
+             'Dosa batter', 'aaaaaaaa-0000-4000-8000-000000000001/not-mine/x.jpg')$q$,
+  'an item''s photo comes from the owner''s own folder');
+select test.raises(
+  $q$update public.shop_items set listing_id = 'dddddddd-0000-4000-8000-000000000106'
+      where id = 'eeeeeeee-0000-4000-8000-000000000201'$q$,
+  'an item cannot move to another listing');
+reset role;
+
+select test.act_as('88888888-8888-4888-8888-888888888888');
+select test.eq(
+  test.visible($q$select 1 from public.shop_items where listing_id = 'dddddddd-0000-4000-8000-000000000102'$q$),
+  2::bigint, 'neighbours see everything a shop lists');
+select test.raises(
+  $q$insert into public.shop_items (listing_id, community_id, name)
+     values ('dddddddd-0000-4000-8000-000000000102', 'aaaaaaaa-0000-4000-8000-000000000001', 'Free samples')$q$,
+  'a neighbour cannot add to somebody else''s shop');
+update public.shop_items set price_note = '₹1' where id = 'eeeeeeee-0000-4000-8000-000000000201';
+reset role;
+select test.eq(
+  (select price_note from public.shop_items where id = 'eeeeeeee-0000-4000-8000-000000000201'),
+  '₹90 a kg', 'or change what is in it');
+
+-- Taken down, the items go with the shop.
+select test.act_as('11111111-1111-4111-8111-111111111111');
+update public.listings set status = 'removed', removed_reason = 'Testing'
+ where id = 'dddddddd-0000-4000-8000-000000000102';
+reset role;
+select test.act_as('88888888-8888-4888-8888-888888888888');
+select test.eq(
+  test.visible($q$select 1 from public.shop_items where listing_id = 'dddddddd-0000-4000-8000-000000000102'$q$),
+  0::bigint, 'when the committee takes a shop down, its items go off the board with it');
+reset role;
+select test.act_as('b9b9b9b9-b9b9-4b9b-8b9b-b9b9b9b9b9b9');
+select test.raises(
+  $q$insert into public.shop_items (listing_id, community_id, name)
+     values ('dddddddd-0000-4000-8000-000000000102', 'aaaaaaaa-0000-4000-8000-000000000001', 'Rava idli mix')$q$,
+  'and its owner cannot add to it until it is restored');
+reset role;
+select test.act_as('11111111-1111-4111-8111-111111111111');
+update public.listings set status = 'active' where id = 'dddddddd-0000-4000-8000-000000000102';
+reset role;
+
+select test.act_as('55555555-5555-4555-8555-555555555555');
+delete from public.shop_items where id = 'eeeeeeee-0000-4000-8000-000000000201';
+reset role;
+select test.eq(
+  (select count(*)::int from public.shop_items where id = 'eeeeeeee-0000-4000-8000-000000000201'),
+  0, 'staff can remove an item, as they can a review');
+
+select test.ok(
+  not has_table_privilege('anon', 'public.shop_items', 'SELECT')
+  and not has_table_privilege('anon', 'public.listing_enquiries', 'SELECT')
+  and not has_function_privilege('anon', 'public.record_listing_enquiry(uuid, text)', 'EXECUTE')
+  and not has_function_privilege('anon', 'public.listing_enquiry_counts(uuid[])', 'EXECUTE'),
+  'nobody signed out reaches enquiries or shop items');
+
+-- ---------------------------------------------------------------------------
+-- 1213.0200: telling old apps there is a new one
+-- ---------------------------------------------------------------------------
+select test.act_anon();
+select test.eq(
+  (select latest_build from public.app_releases where platform = 'android'),
+  13, 'anyone, signed in or not, can read what is in the stores');
+select test.raises(
+  $q$update public.app_releases set latest_build = 99 where platform = 'android'$q$,
+  'but nobody signed out can change it');
+reset role;
+select test.act_as('11111111-1111-4111-8111-111111111111');
+select test.raises(
+  $q$update public.app_releases set minimum_build = 13 where platform = 'android'$q$,
+  'a member cannot raise the oldest build that works');
+select test.raises(
+  $q$insert into public.app_releases (platform, latest_build) values ('ios', 9)
+     on conflict (platform) do update set latest_build = 9$q$,
+  'nor can a member, even the committee');
+reset role;
+select test.eq(
+  (select minimum_build from public.app_releases where platform = 'android'),
+  0, 'so every build still works');
+select test.raises(
+  $q$update public.app_releases set minimum_build = 20 where platform = 'android'$q$,
+  'the oldest build that works cannot be newer than the newest');
+
+-- Phones: Asha's Android is behind and Hana's is current; Bala has an old
+-- phone that never said which build it runs and a current iPhone; Ismail is
+-- only on iOS.
+delete from public.device_push_tokens;
+insert into public.device_push_tokens (user_id, token, platform, native_build) values
+  ('11111111-1111-4111-8111-111111111111', 'ExponentPushToken[asha-android]', 'android', 12),
+  ('88888888-8888-4888-8888-888888888888', 'ExponentPushToken[hana-android]', 'android', 14),
+  ('22222222-2222-4222-8222-222222222222', 'ExponentPushToken[bala-old]', 'android', null),
+  ('22222222-2222-4222-8222-222222222222', 'ExponentPushToken[bala-iphone]', 'ios', 5),
+  ('b9b9b9b9-b9b9-4b9b-8b9b-b9b9b9b9b9b9', 'ExponentPushToken[ismail-iphone]', 'ios', 4);
+update public.app_releases set latest_build = 14 where platform = 'android';
+update public.app_releases set latest_build = 5 where platform = 'ios';
+delete from public.notifications;
+select set_config('request.jwt.claims', '', false);
+
+select test.eq(app.send_update_push('android'), 2,
+  'an Android release tells the two people with an Android phone that is behind');
+select test.eq(
+  (select string_agg(user_id::text, ',' order by user_id) from public.notifications where kind = 'app_update'),
+  '11111111-1111-4111-8111-111111111111,22222222-2222-4222-8222-222222222222',
+  'Asha (build 12) and Bala (build unknown), not Hana, who is current');
+select test.ok(
+  (select bool_and(read_at is not null and community_id is null
+                   and data ->> 'screen' = 'app_update'
+                   and data ->> 'platform' = 'android'
+                   and (data ->> 'build')::int = 14
+                   and body like '%Google Play%')
+     from public.notifications where kind = 'app_update'),
+  'the note is not tied to a society, names the store and the build, and does not add to the unread count');
+select test.eq(app.send_update_push('android'), 0, 'running it again tells nobody twice');
+
+select test.eq(app.send_update_push('ios'), 1,
+  'an iOS release tells only Ismail; Bala''s iPhone is current');
+select test.ok(
+  (select body like '%App Store%' from public.notifications
+    where kind = 'app_update' and data ->> 'platform' = 'ios'),
+  'and names the App Store');
+
+update public.app_releases set latest_build = 15 where platform = 'android';
+select test.eq(app.send_update_push('android'), 3,
+  'the next Android release tells everyone behind again, Hana included');
+
+select test.raises($q$select app.send_update_push('web')$q$, 'only the two stores have releases');
+select test.act_as('11111111-1111-4111-8111-111111111111');
+select test.raises($q$select app.send_update_push('android')$q$, 'a member cannot send it, not even the committee');
+reset role;
+select test.ok(
+  has_function_privilege('service_role', 'app.send_update_push(text)', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'app.send_update_push(text)', 'EXECUTE')
+  and not has_function_privilege('anon', 'app.send_update_push(text)', 'EXECUTE'),
+  'only the service role sends it');
+
+select test.act_as('11111111-1111-4111-8111-111111111111');
+select test.raises(
+  $q$update public.device_push_tokens set native_build = 0 where token = 'ExponentPushToken[asha-android]'$q$,
+  'a build number is a positive number');
+update public.device_push_tokens set native_build = 15 where token = 'ExponentPushToken[asha-android]';
+reset role;
+select test.eq(
+  (select native_build from public.device_push_tokens where token = 'ExponentPushToken[asha-android]'),
+  15, 'a phone records its own build');
+delete from public.device_push_tokens;
+delete from public.notifications;
+
+-- Registering a phone through register_push_token.
+delete from public.device_push_tokens;
+select test.act_as('11111111-1111-4111-8111-111111111111');
+select public.register_push_token('ExponentPushToken[shared-phone]', 'android', '1.0.0', 14);
+reset role;
+select test.eq(
+  (select user_id::text || '/' || native_build from public.device_push_tokens where token = 'ExponentPushToken[shared-phone]'),
+  '11111111-1111-4111-8111-111111111111/14', 'a phone registers with its build');
+select test.act_as('88888888-8888-4888-8888-888888888888');
+select public.register_push_token('ExponentPushToken[shared-phone]', 'android', '1.0.0', 15);
+reset role;
+select test.eq(
+  (select user_id::text || '/' || native_build from public.device_push_tokens where token = 'ExponentPushToken[shared-phone]'),
+  '88888888-8888-4888-8888-888888888888/15',
+  'when someone else signs in on that phone, it is theirs now, with its new build');
+select test.eq((select count(*)::int from public.device_push_tokens), 1, 'still one row for one phone');
+select test.act_as('88888888-8888-4888-8888-888888888888');
+select public.register_push_token('ExponentPushToken[dev-phone]', 'ios', '1.0.0', null);
+select test.raises($q$select public.register_push_token('not-a-token', 'ios', '1.0.0', 4)$q$, 'only real push tokens');
+select test.raises($q$select public.register_push_token('ExponentPushToken[x]', 'web', '1.0.0', 4)$q$, 'only phones');
+reset role;
+select test.ok(
+  (select native_build is null from public.device_push_tokens where token = 'ExponentPushToken[dev-phone]'),
+  'a build that does not say which it is records none');
+select test.act_anon();
+select test.raises($q$select public.register_push_token('ExponentPushToken[y]', 'ios', '1.0.0', 4)$q$, 'nobody signed out registers a phone');
+reset role;
+delete from public.device_push_tokens;

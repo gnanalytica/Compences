@@ -11,7 +11,9 @@ import {
   isReviewedKind,
   listingReviewSchema,
   listingSchema,
+  shopItemSchema,
   uuid,
+  type EnquiryChannel,
   type ListingKind,
 } from '@compences/core';
 import { requireCapability, requireCommunity, type CommunityContext } from '@/lib/auth';
@@ -310,6 +312,12 @@ export async function deleteListing(formData: FormData): Promise<void> {
   const business = formData.get('business') === '1' && can(context.role, 'marketplace:business');
 
   const supabase = await getSupabase();
+  // A shop's items go with it (1213.0100), and so must their photos, which
+  // nothing would point at any more.
+  const { data: items } = await supabase
+    .from('shop_items')
+    .select('photo_path')
+    .eq('listing_id', listingId);
   let query = supabase.from('listings').delete().eq('id', listingId);
   query = business
     ? query.eq('community_id', context.community.id).eq('kind', 'business')
@@ -321,7 +329,13 @@ export async function deleteListing(formData: FormData): Promise<void> {
     return;
   }
   for (const row of deleted ?? []) {
-    const paths = new Set([...(row.photo_paths ?? []), row.photo_path].filter(Boolean));
+    const paths = new Set(
+      [
+        ...(row.photo_paths ?? []),
+        row.photo_path,
+        ...(items ?? []).map((item) => item.photo_path),
+      ].filter((path): path is string => Boolean(path)),
+    );
     for (const path of paths) await removeStoredFile('listing-photos', path);
   }
 
@@ -559,4 +573,155 @@ export async function removeEventVendor(formData: FormData): Promise<void> {
   revalidatePath(`/app/${slug}/events/${eventSlug}`);
   revalidatePath(`/app/${slug}/admin/events/${eventSlug}`);
   for (const row of removed ?? []) revalidateListing(slug, row.listing_id);
+}
+
+/**
+ * Notes that a neighbour tapped Call or WhatsApp on a listing (1213.0100), so
+ * its seller can see how many got in touch and the neighbour can be asked,
+ * a few days on, how it went.
+ *
+ * Called on the tap and never awaited by it: the phone or WhatsApp opens
+ * whatever happens here. Nothing is revalidated, because nothing anybody is
+ * looking at has changed. The database decides whether there is anything to
+ * note — not your own listing, not one you cannot see — and does nothing
+ * otherwise.
+ */
+export async function recordEnquiry(listingId: string, channel: EnquiryChannel): Promise<void> {
+  if (!uuid.safeParse(listingId).success) return;
+  if (channel !== 'call' && channel !== 'whatsapp') return;
+  const supabase = await getSupabase();
+  const { error } = await supabase.rpc('record_listing_enquiry', {
+    p_listing_id: listingId,
+    p_channel: channel,
+  });
+  if (error) console.error('[compences] enquiry not noted', error.code, error.message);
+}
+
+/**
+ * The shop this person owns, by id, or null: what every item action checks
+ * before it touches anything. The policies say the same again.
+ */
+async function myShop(context: CommunityContext, listingId: string) {
+  if (!uuid.safeParse(listingId).success) return null;
+  const supabase = await getSupabase();
+  const { data } = await supabase
+    .from('listings')
+    .select('id, status')
+    .eq('id', listingId)
+    .eq('community_id', context.community.id)
+    .eq('membership_id', context.membership.id)
+    .eq('kind', 'shop')
+    .maybeSingle();
+  return data;
+}
+
+/**
+ * Adds an item to the owner's shop, or changes one (1213.0100). One photo at
+ * most, from their own folder; a photo replaced or removed is deleted once
+ * the item no longer points at it.
+ */
+export async function saveShopItem(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const slug = String(formData.get('slug') ?? '');
+  const listingId = String(formData.get('listing_id') ?? '');
+  const itemId = String(formData.get('item_id') ?? '');
+  const context = await requireCapability(slug, 'marketplace:post');
+
+  const parsed = shopItemSchema.safeParse({
+    name: formData.get('name') ?? undefined,
+    description: formData.get('description') ?? undefined,
+    price_note: formData.get('price_note') ?? undefined,
+    available: formData.get('available') ?? undefined,
+  });
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+
+  const photo = String(formData.get('photo_path') ?? '').trim() || null;
+  if (photo && !photo.startsWith(`${context.community.id}/${context.membership.id}/`)) {
+    return { error: 'The photo could not be attached. Please upload it again.' };
+  }
+
+  const shop = await myShop(context, listingId);
+  if (!shop) return { error: 'That shop no longer exists.' };
+  if (shop.status === 'removed') {
+    return { error: 'The committee took your shop down. Ask them to restore it first.' };
+  }
+
+  const supabase = await getSupabase();
+  if (itemId) {
+    if (!uuid.safeParse(itemId).success) return { error: 'That item no longer exists.' };
+    const { data: before } = await supabase
+      .from('shop_items')
+      .select('photo_path')
+      .eq('id', itemId)
+      .eq('listing_id', shop.id)
+      .maybeSingle();
+    if (!before) return { error: 'That item no longer exists.' };
+    const { error } = await supabase
+      .from('shop_items')
+      .update({ ...parsed.data, photo_path: photo })
+      .eq('id', itemId)
+      .eq('listing_id', shop.id);
+    if (error) return { error: friendlyDbError(error) };
+    if (before.photo_path && before.photo_path !== photo) {
+      await removeStoredFile('listing-photos', before.photo_path);
+    }
+    revalidateListing(slug, shop.id);
+    return { ...EMPTY_STATE, success: 'Saved.' };
+  }
+
+  const { count } = await supabase
+    .from('shop_items')
+    .select('id', { count: 'exact', head: true })
+    .eq('listing_id', shop.id);
+  const { error } = await supabase.from('shop_items').insert({
+    ...parsed.data,
+    photo_path: photo,
+    listing_id: shop.id,
+    community_id: context.community.id,
+    position: count ?? 0,
+  });
+  if (error) return { error: friendlyDbError(error) };
+  revalidateListing(slug, shop.id);
+  return { ...EMPTY_STATE, success: `${parsed.data.name} is in your shop.` };
+}
+
+/** Sold out today, or back: the item stays on the list either way. */
+export async function setShopItemAvailable(formData: FormData): Promise<void> {
+  const slug = String(formData.get('slug') ?? '');
+  const listingId = String(formData.get('listing_id') ?? '');
+  const itemId = String(formData.get('item_id') ?? '');
+  const context = await requireCapability(slug, 'marketplace:post');
+  const shop = await myShop(context, listingId);
+  if (!shop || !uuid.safeParse(itemId).success) return;
+
+  const supabase = await getSupabase();
+  const { error } = await supabase
+    .from('shop_items')
+    .update({ available: formData.get('available') === '1' })
+    .eq('id', itemId)
+    .eq('listing_id', shop.id);
+  if (error) console.error('[compences] item not changed', error.code, error.message);
+  revalidateListing(slug, shop.id);
+}
+
+/** Takes an item out of the shop, and its photo with it. */
+export async function deleteShopItem(formData: FormData): Promise<void> {
+  const slug = String(formData.get('slug') ?? '');
+  const listingId = String(formData.get('listing_id') ?? '');
+  const itemId = String(formData.get('item_id') ?? '');
+  const context = await requireCapability(slug, 'marketplace:post');
+  const shop = await myShop(context, listingId);
+  if (!shop || !uuid.safeParse(itemId).success) return;
+
+  const supabase = await getSupabase();
+  const { data: deleted, error } = await supabase
+    .from('shop_items')
+    .delete()
+    .eq('id', itemId)
+    .eq('listing_id', shop.id)
+    .select('photo_path');
+  if (error) console.error('[compences] item not deleted', error.code, error.message);
+  for (const row of deleted ?? []) {
+    if (row.photo_path) await removeStoredFile('listing-photos', row.photo_path);
+  }
+  revalidateListing(slug, shop.id);
 }

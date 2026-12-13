@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import {
+  type EnquiryChannel,
   isListingCategory,
   isListingCurrent,
   isListingKind,
@@ -273,7 +274,7 @@ export async function fetchListing(communityId: string, listingId: string) {
   if (!data) return null;
   const row = data as ListingRow;
 
-  const [ratings, urls, reviews, vendors, sellers] = await Promise.all([
+  const [ratings, urls, reviews, vendors, sellers, items, enquiries, mine] = await Promise.all([
     fetchRatings([row.id]),
     storedFileUrls('listing-photos', photoPathsOf(row)),
     supabase
@@ -303,7 +304,28 @@ export async function fetchListing(communityId: string, listingId: string) {
           .neq('id', row.id)
           .order('created_at', { ascending: false })
           .limit(50),
+    // What a shop sells (1213.0100).
+    row.kind === 'shop'
+      ? supabase
+          .from('shop_items')
+          .select('id, name, description, price_note, available, photo_path')
+          .eq('listing_id', row.id)
+          .order('position')
+          .order('created_at')
+      : Promise.resolve({ data: [] as ShopItemRow[] }),
+    // How many got in touch: the database answers only for a listing the
+    // viewer keeps up to date, and with nothing otherwise.
+    supabase.rpc('listing_enquiry_counts', { p_listing_ids: [row.id] }),
+    // Whether the viewer got in touch about it themselves, to ask how it was.
+    supabase.from('listing_enquiries').select('first_at').eq('listing_id', row.id).maybeSingle(),
   ]);
+
+  const itemRows = (items.data ?? []) as ShopItemRow[];
+  const itemUrls = await storedFileUrls(
+    'listing-photos',
+    itemRows.flatMap((item) => (item.photo_path ? [item.photo_path] : [])),
+  );
+  const counts = (enquiries.data ?? [])[0];
 
   const sellerRows = (sellers.data ?? []) as ListingRow[];
   const [sellerRatings, sellerUrls] = sellerRows.length
@@ -325,6 +347,20 @@ export async function fetchListing(communityId: string, listingId: string) {
     shop: row.kind === 'shop' ? null : (fromSeller.find((other) => other.kind === 'shop') ?? null),
     /** Everything else the seller has on the board, for a shop's page. */
     moreFromSeller: fromSeller.filter((other) => other.kind !== 'shop'),
+    /** What a shop sells, in its owner's order. */
+    shopItems: itemRows.map((item): ShopItem => ({
+      id: item.id,
+      name: item.name,
+      description: item.description,
+      priceNote: item.price_note,
+      available: item.available,
+      photoPath: item.photo_path,
+      photoUrl: item.photo_path ? (itemUrls.get(item.photo_path) ?? null) : null,
+    })),
+    /** How many neighbours got in touch, for whoever keeps it up to date; null for anybody else. */
+    enquiries: counts ? { thisWeek: counts.this_week ?? 0, total: counts.total ?? 0 } : null,
+    /** When the viewer first got in touch about it, if they did. */
+    myEnquiryAt: mine.data?.first_at ?? null,
     reviews: (reviews.data ?? []).map((review): ListingReview => ({
       id: review.id,
       membershipId: review.membership_id,
@@ -355,6 +391,39 @@ export async function fetchListing(communityId: string, listingId: string) {
 }
 
 export type ListingDetail = NonNullable<Awaited<ReturnType<typeof fetchListing>>>;
+
+type ShopItemRow = {
+  id: string;
+  name: string;
+  description: string | null;
+  price_note: string | null;
+  available: boolean;
+  photo_path: string | null;
+};
+
+export type ShopItem = {
+  id: string;
+  name: string;
+  description: string | null;
+  priceNote: string | null;
+  available: boolean;
+  photoPath: string | null;
+  photoUrl: string | null;
+};
+
+/**
+ * Notes that the viewer tapped Call or WhatsApp on a listing (1213.0100), so
+ * its seller sees how many got in touch and the viewer can be asked how it
+ * was. Never awaited by the tap: the phone opens whatever happens here, and
+ * the database quietly ignores a tap on your own listing.
+ */
+export function recordEnquiry(listingId: string, channel: EnquiryChannel) {
+  void supabase
+    .rpc('record_listing_enquiry', { p_listing_id: listingId, p_channel: channel })
+    .then(({ error }) => {
+      if (error) console.warn('[compences] enquiry not noted', error.message);
+    });
+}
 
 export type EventVendor = {
   id: string;

@@ -1,11 +1,21 @@
-import { useState, type ReactNode } from 'react';
-import { Alert, Linking, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  Alert,
+  Image,
+  Linking,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { MessageCircle, Phone } from 'lucide-react-native';
+import { MessageCircle, MessageSquareText, Package, Phone, Plus } from 'lucide-react-native';
 import {
   LISTING_CATEGORY_LABEL,
   can,
+  enquiryCountLine,
   formatDate,
   formatRating,
   isReviewedKind,
@@ -22,8 +32,10 @@ import {
   fetchListing,
   hasEnded,
   invalidateMarket,
+  recordEnquiry,
   type ListingDetail,
   type ListingReview,
+  type ShopItem,
 } from '../../src/lib/market';
 import { supabase } from '../../src/lib/supabase';
 import { useCommunityData } from '../../src/lib/use-community-data';
@@ -81,9 +93,20 @@ const SELLER_CAPTION: Record<ListingKind, string> = {
  * wrote it. Nobody is offered either on something of their own.
  */
 export default function ListingScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, review } = useLocalSearchParams<{ id: string; review?: string }>();
   const router = useRouter();
+  // Asked how it was (1213.0100): once the reviews are laid out, scroll to
+  // them, the once.
+  const scroller = useRef<ScrollView>(null);
+  const [reviewsAt, setReviewsAt] = useState<number | null>(null);
+  const scrolled = useRef(false);
+  useEffect(() => {
+    if (review !== '1' || reviewsAt === null || scrolled.current) return;
+    scrolled.current = true;
+    scroller.current?.scrollTo({ y: Math.max(0, reviewsAt - spacing.lg), animated: true });
+  }, [review, reviewsAt]);
   const { membershipId, viewRole } = useAuth();
+  const { colors } = useTheme();
 
   const { data, loading, refreshing, refresh } = useCommunityData(`listing:${id}`, (communityId) =>
     fetchListing(communityId, String(id)),
@@ -134,6 +157,7 @@ export default function ListingScreen() {
   return (
     <Screen>
       <ScrollView
+        ref={scroller}
         contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
         keyboardShouldPersistTaps="handled"
@@ -209,10 +233,42 @@ export default function ListingScreen() {
           )}
         </Card>
 
+        {/* How many got in touch: only whoever keeps it up to date gets an
+            answer from the database, and never who. */}
+        {data.enquiries && (mine || keeper) && !removed ? (
+          <Card style={{ flexDirection: 'row', gap: spacing.md, alignItems: 'flex-start' }}>
+            <MessageSquareText size={18} color={colors.inkMuted} strokeWidth={2} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Body>{enquiryCountLine(data.enquiries.thisWeek, data.enquiries.total)}</Body>
+              <Caption>
+                Counted when a neighbour taps Call or WhatsApp. Only{' '}
+                {business ? 'staff and the committee' : 'you'} see this, and never who.
+              </Caption>
+            </View>
+          </Card>
+        ) : null}
+
         {listing.description ? (
           <Card>
             <Body>{listing.description}</Body>
           </Card>
+        ) : null}
+
+        {listing.kind === 'shop' && (data.shopItems.length || (mine && !removed)) ? (
+          <ShopItems
+            items={data.shopItems}
+            title={listing.title}
+            owner={mine && !removed}
+            onAdd={() =>
+              router.push({ pathname: '/listing/item', params: { listing: listing.id } })
+            }
+            onEdit={(item) =>
+              router.push({
+                pathname: '/listing/item',
+                params: { listing: listing.id, item: item.id },
+              })
+            }
+          />
         ) : null}
 
         {/* A shop's page is the shop: what is in it. */}
@@ -261,15 +317,17 @@ export default function ListingScreen() {
 
         {/* Nobody reviews a second-hand cycle, or a neighbour's request. */}
         {reviewed ? (
-          <Reviews
-            data={data}
-            others={others}
-            myReview={myReview}
-            mayReview={mayReview}
-            // Not on their own listing: a seller who moderates should not be
-            // the one deciding which of their reviews stand.
-            mayModerate={mayModerate && !mine}
-          />
+          <View onLayout={(event) => setReviewsAt(event.nativeEvent.layout.y)}>
+            <Reviews
+              data={data}
+              others={others}
+              myReview={myReview}
+              mayReview={mayReview}
+              // Not on their own listing: a seller who moderates should not be
+              // the one deciding which of their reviews stand.
+              mayModerate={mayModerate && !mine}
+            />
+          </View>
         ) : null}
 
         {/* A business taken down comes back through Moderation; until then
@@ -320,21 +378,25 @@ function ContactButtons({ data }: { data: ListingDetail }) {
         label="Call"
         icon={<Phone size={18} color={colors.surface} strokeWidth={2} />}
         primary
-        onPress={() => open(telLink(listing.contactPhone), 'the phone')}
+        onPress={() => {
+          recordEnquiry(listing.id, 'call');
+          open(telLink(listing.contactPhone), 'the phone');
+        }}
       />
       {listing.onWhatsapp ? (
         <ContactButton
           label="WhatsApp"
           icon={<MessageCircle size={18} color={colors.ink} strokeWidth={2} />}
-          onPress={() =>
+          onPress={() => {
+            recordEnquiry(listing.id, 'whatsapp');
             open(
               whatsappLink(
                 listing.contactPhone,
                 listingEnquiryText(listing.title, activeCommunity?.name ?? 'society', listing.kind),
               ),
               'WhatsApp',
-            )
-          }
+            );
+          }}
         />
       ) : null}
     </View>
@@ -564,6 +626,9 @@ function ReviewForm({ data, mine }: { data: ListingDetail; mine: ListingReview |
 
   return (
     <View style={{ gap: spacing.sm }}>
+      {!mine && data.myEnquiryAt ? (
+        <Body>You got in touch on {formatDate(data.myEnquiryAt.slice(0, 10))}. How was it?</Body>
+      ) : null}
       <Caption>
         {mine
           ? 'YOUR REVIEW'
@@ -692,6 +757,111 @@ function Moderation({ data }: { data: ListingDetail }) {
         </>
       )}
       <ErrorText message={error} />
+    </Card>
+  );
+}
+
+/**
+ * What a shop sells (1213.0100): each item with its price, photo and whether
+ * it is available today; sold out stays on the list, greyed. The owner taps
+ * an item to change it, or adds another.
+ */
+function ShopItems({
+  items,
+  title,
+  owner,
+  onAdd,
+  onEdit,
+}: {
+  items: ShopItem[];
+  title: string;
+  owner: boolean;
+  onAdd: () => void;
+  onEdit: (item: ShopItem) => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <Card style={{ gap: spacing.md }}>
+      <View style={{ gap: 2 }}>
+        <Heading>{owner ? 'What your shop sells' : `What ${title} sells`}</Heading>
+        {owner && !items.length ? (
+          <Caption>
+            List what you sell one by one, each with its price, so neighbours see the whole menu
+            before they message you.
+          </Caption>
+        ) : null}
+      </View>
+      {items.map((item) => {
+        const row = (
+          <View style={{ flexDirection: 'row', gap: spacing.md, alignItems: 'flex-start' }}>
+            {item.photoUrl ? (
+              <Image
+                source={{ uri: item.photoUrl }}
+                accessibilityIgnoresInvertColors
+                style={{
+                  width: 56,
+                  height: 56,
+                  borderRadius: radius.sm,
+                  backgroundColor: colors.surfaceSunken,
+                  opacity: item.available ? 1 : 0.45,
+                }}
+              />
+            ) : (
+              <View
+                style={{
+                  width: 56,
+                  height: 56,
+                  borderRadius: radius.sm,
+                  backgroundColor: colors.surfaceSunken,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Package size={22} color={colors.inkSubtle} strokeWidth={1.75} />
+              </View>
+            )}
+            <View style={{ flex: 1, gap: 2 }}>
+              <View style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'baseline' }}>
+                <View style={{ flex: 1 }}>
+                  <Body muted={!item.available}>{item.name}</Body>
+                </View>
+                {item.priceNote ? <Body muted={!item.available}>{item.priceNote}</Body> : null}
+              </View>
+              {item.description ? <Caption>{item.description}</Caption> : null}
+              {!item.available ? <Caption tone="warning">Not available today</Caption> : null}
+            </View>
+          </View>
+        );
+        return owner ? (
+          <Pressable
+            key={item.id}
+            accessibilityRole="button"
+            accessibilityLabel={`Change ${item.name}`}
+            onPress={() => onEdit(item)}
+            style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1, minHeight: minTapTarget })}
+          >
+            {row}
+          </Pressable>
+        ) : (
+          <View key={item.id}>{row}</View>
+        );
+      })}
+      {owner ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={onAdd}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: spacing.sm,
+            minHeight: minTapTarget,
+            opacity: pressed ? 0.7 : 1,
+          })}
+        >
+          <Plus size={18} color={colors.accent} strokeWidth={2} />
+          <Text style={{ color: colors.accent, fontSize: 15, fontWeight: '600' }}>Add an item</Text>
+        </Pressable>
+      ) : null}
     </Card>
   );
 }
