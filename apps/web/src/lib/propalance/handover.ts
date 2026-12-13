@@ -239,7 +239,7 @@ export type FinishResult =
  * Flats, then Propalance is told the code was used by this society.
  *
  * Either step failing leaves the society as it is; the founder is told what
- * did not happen. If the flats could not be added the code is not used up.
+ * did not happen. If the flats could not all be added the code is not used up.
  * If the commit fails, the code may still look unused on the builder's side,
  * and only a count is logged, never the code.
  */
@@ -259,7 +259,7 @@ export async function finishHandover(
       step: 'flats',
       added: 0,
       message:
-        'Your society is set up, but its flats could not be added from the handover code. Add them in Society settings → Flats.',
+        'Your society is set up, but its flats could not all be added from the handover code. Check them, and add any that are missing, in Society settings → Flats.',
     };
   }
 

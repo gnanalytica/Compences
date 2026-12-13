@@ -71,8 +71,8 @@ export type FcLinkAnswer = { linkId: string; orgName: string; secret: string };
 
 /**
  * Field Companion's answer to a redeemed code, if it has exactly the shape the
- * database will accept: a uuid, an organisation name of 1 to 200 characters,
- * and a 64-hex secret. Anything else is treated as no answer at all.
+ * database will accept: a uuid, a 64-hex secret and an organisation name
+ * (shortened to 200 characters). Anything else is treated as no answer at all.
  */
 export function readLinkAnswer(json: unknown): FcLinkAnswer | null {
   if (!json || typeof json !== 'object' || Array.isArray(json)) return null;
@@ -80,8 +80,10 @@ export function readLinkAnswer(json: unknown): FcLinkAnswer | null {
   if (typeof linkId !== 'string' || !UUID.test(linkId)) return null;
   if (typeof secret !== 'string' || !SECRET.test(secret)) return null;
   if (typeof orgName !== 'string') return null;
-  const name = orgName.trim();
-  if (name.length < 1 || name.length > 200) return null;
+  // Field Companion has made its side of the link by now, so a name too long
+  // for fc_links is shortened rather than turned down.
+  const name = orgName.replace(/\s+/g, ' ').trim().slice(0, 200).trim();
+  if (!name) return null;
   return { linkId: linkId.toLowerCase(), orgName: name, secret };
 }
 

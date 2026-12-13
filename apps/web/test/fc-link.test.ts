@@ -83,9 +83,10 @@ describe('a link code is read the way Field Companion reads it', () => {
 });
 
 describe('Field Companion’s answer must fit the database before it is stored', () => {
-  it('takes a uuid, a 64-hex secret and a name of 1 to 200 characters', () => {
+  it('takes a uuid, a 64-hex secret and a name, shortened to 200 characters', () => {
     expect(readLinkAnswer(answer)).toEqual(answer);
     expect(readLinkAnswer({ ...answer, orgName: '  Arkala  ' })?.orgName).toBe('Arkala');
+    expect(readLinkAnswer({ ...answer, orgName: 'x'.repeat(201) })?.orgName).toHaveLength(200);
   });
 
   it('refuses anything else', () => {
@@ -97,7 +98,6 @@ describe('Field Companion’s answer must fit the database before it is stored',
       { ...answer, secret: 'AB'.repeat(32) },
       { ...answer, secret: 'ab'.repeat(31) },
       { ...answer, orgName: '   ' },
-      { ...answer, orgName: 'x'.repeat(201) },
       { ...answer, orgName: 7 },
     ]) {
       expect(readLinkAnswer(bad)).toBeNull();
