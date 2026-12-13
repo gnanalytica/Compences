@@ -165,6 +165,48 @@ as $$
   select round(coalesce(p_amount, 0) * 100)::bigint;
 $$;
 
+-- Text cut to fit Field Companion. It checks every string's length the way
+-- JavaScript counts it, in UTF-16 units, and turns down a whole answer when
+-- one string is over. Postgres counts characters, and a character past U+FFFF
+-- (most emoji) is two units, so left(x, n) can still be too long. This cuts by
+-- units, ends a cut text with "…", and leaves text that fits alone.
+create function app.fc_clip(p_text text, p_cap integer)
+returns text
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  v_keep integer;
+  v_text text;
+  v_over integer;
+begin
+  -- Even all emoji, half the cap fits; and a text with more characters than
+  -- the cap cannot fit at all.
+  if p_text is null or length(p_text) * 2 <= p_cap then
+    return p_text;
+  end if;
+  if length(p_text) <= p_cap
+     and length(p_text)
+         + length(regexp_replace(p_text, '[^\U00010000-\U0010FFFF]', '', 'g')) <= p_cap then
+    return p_text;
+  end if;
+  -- Room for the ellipsis. A character is one unit or two, so dropping half
+  -- the overshoot (rounded up) never drops more than needed; a few rounds at
+  -- most.
+  v_keep := p_cap - 1;
+  loop
+    v_text := left(p_text, v_keep);
+    v_over := length(v_text)
+              + length(regexp_replace(v_text, '[^\U00010000-\U0010FFFF]', '', 'g'))
+              - (p_cap - 1);
+    exit when v_over <= 0;
+    v_keep := v_keep - greatest((v_over + 1) / 2, 1);
+  end loop;
+  return rtrim(v_text) || '…';
+end;
+$$;
+
 -- The society's web address in the app, as a path; the API adds the origin.
 create function app.fc_base(p_community uuid)
 returns text
@@ -182,7 +224,7 @@ language sql
 stable
 set search_path = ''
 as $$
-  select app.flat_label(o.unit_id)
+  select app.fc_clip(app.flat_label(o.unit_id), 100)
     from public.unit_occupants o
    where o.membership_id = p_membership
      and o.moved_out_on is null
@@ -281,7 +323,7 @@ as $$
   select jsonb_build_object(
     'id', e.id,
     'slug', e.slug,
-    'name', e.name,
+    'name', app.fc_clip(e.name, 300),
     'kind', e.kind,
     'status', e.status,
     'startsOn', e.starts_on,
@@ -381,20 +423,25 @@ begin
     return jsonb_build_object('people', '[]'::jsonb);
   end if;
 
+  -- Field Companion takes at most 20 people for a phone.
   return jsonb_build_object('people', coalesce((
     select jsonb_agg(jsonb_build_object(
-             'ref', 'm:' || m.id,
-             'name', coalesce(nullif(btrim(p.full_name), ''), 'A resident'),
-             'role', m.role,
-             'flat', app.fc_flat(m.id),
-             'society', c.name))
-      from public.memberships m
-      join public.profiles p on p.id = m.user_id
-      join public.communities c on c.id = m.community_id
-     where m.community_id = p_community
-       and m.status = 'active'
-       and m.role in ('resident', 'staff', 'committee')
-       and p.phone = v_phone
+             'ref', 'm:' || x.id,
+             'name', app.fc_clip(coalesce(nullif(btrim(x.full_name), ''), 'A resident'), 200),
+             'role', x.role,
+             'flat', app.fc_flat(x.id),
+             'society', app.fc_clip(x.society, 200))
+             order by x.created_at)
+      from (select m.id, m.role, m.created_at, p.full_name, c.name as society
+              from public.memberships m
+              join public.profiles p on p.id = m.user_id
+              join public.communities c on c.id = m.community_id
+             where m.community_id = p_community
+               and m.status = 'active'
+               and m.role in ('resident', 'staff', 'committee')
+               and p.phone = v_phone
+             order by m.created_at
+             limit 20) x
   ), '[]'::jsonb));
 end;
 $$;
@@ -412,11 +459,11 @@ begin
   return (
     select jsonb_build_object(
              'ref', 'm:' || v_me.id,
-             'name', coalesce(nullif(btrim(p.full_name), ''), 'A resident'),
+             'name', app.fc_clip(coalesce(nullif(btrim(p.full_name), ''), 'A resident'), 200),
              'role', v_me.role,
              'flat', app.fc_flat(v_me.id),
-             'society', c.name,
-             'timezone', c.timezone,
+             'society', app.fc_clip(c.name, 200),
+             'timezone', app.fc_clip(c.timezone, 80),
              'appUrl', app.fc_base(c.id))
       from public.profiles p, public.communities c
      where p.id = v_me.user_id and c.id = p_community
@@ -436,7 +483,7 @@ declare
   v_today date := app.fc_today(p_community);
 begin
   return jsonb_build_object(
-    'society', (select c.name from public.communities c where c.id = p_community),
+    'society', (select app.fc_clip(c.name, 200) from public.communities c where c.id = p_community),
     'events', coalesce((
       select jsonb_agg(app.fc_event_card(e.id) order by e.starts_on, e.name)
         from (select e2.id, e2.starts_on, e2.name
@@ -452,8 +499,8 @@ begin
     'notices', coalesce((
       select jsonb_agg(jsonb_build_object(
                'id', a.id,
-               'title', a.title,
-               'body', left(a.body, 500),
+               'title', app.fc_clip(a.title, 300),
+               'body', app.fc_clip(a.body, 500),
                'postedAt', a.published_at,
                'audience', a.audience) order by a.published_at desc)
         from (select a2.*
@@ -505,24 +552,32 @@ begin
     raise exception 'not_found' using errcode = 'P0002';
   end if;
 
+  -- Every list stops at 50, Field Companion's limit; the counts do not.
   return jsonb_build_object(
     'event', app.fc_event_card(v_event.id)
-             || jsonb_build_object('description', left(v_event.description, 1000)),
-    'tasks', (
-      select jsonb_build_object(
-               'total', count(*)::integer,
-               'done', (count(*) filter (where t.status = 'done'))::integer,
-               'mine', coalesce(jsonb_agg(jsonb_build_object(
-                         'id', t.id, 'title', t.name, 'status', t.status, 'dueOn', t.due_on)
-                         order by t.due_on nulls last, t.position)
-                         filter (where t.assignee_id = v_me.id and t.status <> 'done'),
-                       '[]'::jsonb))
-        from public.event_tasks t
-       where t.event_id = v_event.id),
+             || jsonb_build_object('description', app.fc_clip(v_event.description, 1000)),
+    'tasks', jsonb_build_object(
+      'total', (select count(*)::integer from public.event_tasks t
+                 where t.event_id = v_event.id),
+      'done', (select count(*)::integer from public.event_tasks t
+                where t.event_id = v_event.id and t.status = 'done'),
+      'mine', coalesce((
+        select jsonb_agg(jsonb_build_object(
+                 'id', t.id, 'title', app.fc_clip(t.name, 300), 'status', t.status,
+                 'dueOn', t.due_on)
+                 order by t.due_on nulls last, t.position, t.created_at)
+          from (select t2.*
+                  from public.event_tasks t2
+                 where t2.event_id = v_event.id
+                   and t2.assignee_id = v_me.id
+                   and t2.status <> 'done'
+                 order by t2.due_on nulls last, t2.position, t2.created_at
+                 limit 50) t
+      ), '[]'::jsonb)),
     'activities', coalesce((
       select jsonb_agg(jsonb_build_object(
                'id', a.id,
-               'name', a.name,
+               'name', app.fc_clip(a.name, 300),
                'startsAt', (select min(d) from unnest(a.practice_dates) d where d >= v_today),
                'registered', exists (select 1 from public.activity_participants ap
                                       where ap.activity_id = a.id and ap.membership_id = v_me.id),
@@ -531,21 +586,27 @@ begin
                                         select count(*) from public.activity_participants ap
                                          where ap.activity_id = a.id), 0)::integer end)
                order by a.position, a.name)
-        from public.event_activities a
-       where a.event_id = v_event.id
+        from (select a2.*
+                from public.event_activities a2
+               where a2.event_id = v_event.id
+               order by a2.position, a2.name
+               limit 50) a
     ), '[]'::jsonb),
     'volunteerRoles', coalesce((
       select jsonb_agg(jsonb_build_object(
                'id', r.id,
-               'name', r.name,
+               'name', app.fc_clip(r.name, 300),
                'needed', r.target_count,
                'signedUp', (select count(*) from public.event_volunteers v
                              where v.role_id = r.id)::integer,
                'mine', exists (select 1 from public.event_volunteers v
                                 where v.role_id = r.id and v.membership_id = v_me.id))
                order by r.position, r.name)
-        from public.volunteer_roles r
-       where r.event_id = v_event.id
+        from (select r2.*
+                from public.volunteer_roles r2
+               where r2.event_id = v_event.id
+               order by r2.position, r2.name
+               limit 50) r
     ), '[]'::jsonb),
     'url', app.fc_base(p_community) || '/events/' || v_event.slug
   );
@@ -553,7 +614,9 @@ end;
 $$;
 
 -- What is the asker's own: their contributions (never a neighbour's), their
--- open tasks, what they signed up for.
+-- open tasks, what they signed up for. Each list stops at Field Companion's
+-- limit: 10 contributions, 50 of the rest. A task on an event still being
+-- drawn up is listed only for staff and the committee, who can see the event.
 create function public.fc_mine(p_community uuid, p_membership uuid, p_phone text)
 returns jsonb
 language plpgsql
@@ -569,11 +632,12 @@ begin
   return jsonb_build_object(
     'contributions', coalesce((
       select jsonb_agg(jsonb_build_object(
-               'eventName', c.event_name,
+               'eventName', app.fc_clip(c.event_name, 300),
                'amountPaise', app.fc_paise(c.amount),
                'status', c.status,
                'date', (c.paid_at at time zone v_tz)::date,
-               'receiptNo', case when c.status = 'succeeded' then c.receipt_no end)
+               -- A string, as the app writes it; the column is a number.
+               'receiptNo', case when c.status = 'succeeded' then c.receipt_no::text end)
                order by c.paid_at desc)
         from (select c2.*, e.name as event_name
                 from public.contributions c2
@@ -585,37 +649,50 @@ begin
     ), '[]'::jsonb),
     'tasks', coalesce((
       select jsonb_agg(jsonb_build_object(
-               'id', t.id, 'eventName', e.name, 'title', t.name,
+               'id', t.id, 'eventName', app.fc_clip(t.event_name, 300),
+               'title', app.fc_clip(t.name, 300),
                'status', t.status, 'dueOn', t.due_on)
-               order by t.due_on nulls last, e.starts_on)
-        from public.event_tasks t
-        join public.events e on e.id = t.event_id
-       where t.community_id = p_community
-         and t.assignee_id = v_me.id
-         and t.status <> 'done'
-         and e.status not in ('completed', 'cancelled')
+               order by t.due_on nulls last, t.starts_on, t.created_at)
+        from (select t2.*, e.name as event_name, e.starts_on
+                from public.event_tasks t2
+                join public.events e on e.id = t2.event_id
+               where t2.community_id = p_community
+                 and t2.assignee_id = v_me.id
+                 and t2.status <> 'done'
+                 and e.status not in ('completed', 'cancelled')
+                 and (e.status not in ('draft', 'proposed') or app.fc_is_staff(v_me))
+               order by t2.due_on nulls last, e.starts_on, t2.created_at
+               limit 50) t
     ), '[]'::jsonb),
     'activities', coalesce((
-      select jsonb_agg(jsonb_build_object('eventName', e.name, 'name', a.name)
-               order by e.starts_on, a.name)
-        from public.event_activities a
-        join public.events e on e.id = a.event_id
-       where a.community_id = p_community
-         and coalesce(e.ends_on, e.starts_on) >= v_today
-         and e.status = 'published'
-         and exists (select 1 from public.activity_participants ap
-                      where ap.activity_id = a.id and ap.membership_id = v_me.id)
+      select jsonb_agg(jsonb_build_object('eventName', app.fc_clip(a.event_name, 300),
+                                          'name', app.fc_clip(a.name, 300))
+               order by a.starts_on, a.name)
+        from (select a2.name, e.name as event_name, e.starts_on
+                from public.event_activities a2
+                join public.events e on e.id = a2.event_id
+               where a2.community_id = p_community
+                 and coalesce(e.ends_on, e.starts_on) >= v_today
+                 and e.status = 'published'
+                 and exists (select 1 from public.activity_participants ap
+                              where ap.activity_id = a2.id and ap.membership_id = v_me.id)
+               order by e.starts_on, a2.name
+               limit 50) a
     ), '[]'::jsonb),
     'volunteering', coalesce((
-      select jsonb_agg(jsonb_build_object('eventName', e.name, 'role', r.name)
-               order by e.starts_on, r.name)
-        from public.volunteer_roles r
-        join public.events e on e.id = r.event_id
-       where r.community_id = p_community
-         and coalesce(e.ends_on, e.starts_on) >= v_today
-         and e.status = 'published'
-         and exists (select 1 from public.event_volunteers v
-                      where v.role_id = r.id and v.membership_id = v_me.id)
+      select jsonb_agg(jsonb_build_object('eventName', app.fc_clip(r.event_name, 300),
+                                          'role', app.fc_clip(r.name, 300))
+               order by r.starts_on, r.name)
+        from (select r2.name, e.name as event_name, e.starts_on
+                from public.volunteer_roles r2
+                join public.events e on e.id = r2.event_id
+               where r2.community_id = p_community
+                 and coalesce(e.ends_on, e.starts_on) >= v_today
+                 and e.status = 'published'
+                 and exists (select 1 from public.event_volunteers v
+                              where v.role_id = r2.id and v.membership_id = v_me.id)
+               order by e.starts_on, r2.name
+               limit 50) r
     ), '[]'::jsonb)
   );
 end;
@@ -645,12 +722,13 @@ begin
   return jsonb_build_object('listings', coalesce((
     select jsonb_agg(jsonb_build_object(
              'id', l.id,
-             'title', l.title,
-             'category', l.category,
-             'price', l.price_note,
+             'title', app.fc_clip(l.title, 300),
+             'category', app.fc_clip(l.category, 100),
+             'price', app.fc_clip(l.price_note, 100),
              'rating', l.rating,
              'reviews', l.reviews,
-             'phone', l.contact_phone,
+             -- E.164 by constraint, so well inside Field Companion's 40.
+             'phone', case when length(l.contact_phone) <= 40 then l.contact_phone end,
              'whatsapp', l.on_whatsapp,
              'url', app.fc_base(p_community) || '/market/' || l.id)
              order by l.rating desc nulls last, l.created_at desc)
@@ -695,7 +773,7 @@ begin
   return jsonb_build_object('polls', coalesce((
     select jsonb_agg(jsonb_build_object(
              'id', p.id,
-             'question', p.question,
+             'question', app.fc_clip(p.question, 500),
              'closesAt', p.closes_at,
              'url', case when e.slug is not null then v_base || '/events/' || e.slug
                          else v_base || '/feed' end)
@@ -839,9 +917,12 @@ begin
     'reports', count(*) filter (where kind = 'report_to_review'),
     'items', coalesce((
       select jsonb_agg(jsonb_build_object(
-               'kind', i.kind, 'title', i.title, 'subtitle', i.subtitle,
+               'kind', i.kind,
+               'title', app.fc_clip(coalesce(i.title, ''), 300),
+               'subtitle', app.fc_clip(i.subtitle, 300),
                'amountPaise', case when i.amount is null then null else app.fc_paise(i.amount) end,
-               'eventName', i.event_name, 'url', i.url) order by i.created_at desc)
+               'eventName', app.fc_clip(i.event_name, 300), 'url', i.url)
+               order by i.created_at desc)
         from (select * from items order by created_at desc limit 15) i
     ), '[]'::jsonb))
   into v_result
@@ -872,7 +953,7 @@ begin
     'societyBalancePaise', app.fc_paise(app.society_pool(p_community)),
     'events', coalesce((
       select jsonb_agg(jsonb_build_object(
-               'name', e.name,
+               'name', app.fc_clip(e.name, 300),
                'raisedPaise', (card ->> 'raisedPaise')::bigint,
                'spentPaise', (card ->> 'spentPaise')::bigint,
                'pendingExpensesPaise', app.fc_paise((
@@ -1065,9 +1146,10 @@ language plpgsql
 set search_path = ''
 as $$
 declare
-  v_task   public.event_tasks;
-  v_status text := p_args ->> 'status';
-  v_slug   text;
+  v_task    public.event_tasks;
+  v_status  text := p_args ->> 'status';
+  v_slug    text;
+  v_estatus text;
 begin
   if v_status is null or v_status not in ('todo', 'in_progress', 'done', 'blocked') then
     raise exception 'A task is todo, in_progress, done or blocked' using errcode = '22023';
@@ -1085,11 +1167,15 @@ begin
     raise exception 'Only the person it is assigned to, staff or the committee can update this task'
       using errcode = '42501';
   end if;
+  select e.slug, e.status into v_slug, v_estatus from public.events e where e.id = v_task.event_id;
+  -- An event still being drawn up is for staff and the committee only.
+  if v_estatus in ('draft', 'proposed') and not app.fc_is_staff(p_me) then
+    raise exception 'not_found' using errcode = 'P0002';
+  end if;
 
   update public.event_tasks
      set status = v_status::public.task_status
    where id = v_task.id;
-  select e.slug into v_slug from public.events e where e.id = v_task.event_id;
 
   return jsonb_build_object('ok', true,
                             'result', jsonb_build_object('title', v_task.name, 'status', v_status),
@@ -1121,8 +1207,9 @@ begin
     raise exception 'The amount is required, in paise' using errcode = '22023';
   end if;
   v_paise := (p_args ->> 'amountPaise')::numeric;
-  if v_paise <> trunc(v_paise) or v_paise <= 0 or v_paise > 1000000000 then
-    raise exception 'The amount must be a whole number of paise, more than 0 and at most ₹1,00,00,000'
+  -- At most ₹10,00,000 (10,00,00,000 paise in the contract's Indian grouping).
+  if v_paise <> trunc(v_paise) or v_paise <= 0 or v_paise > 100000000 then
+    raise exception 'The amount must be a whole number of paise, more than 0 and at most ₹10,00,000'
       using errcode = '22023';
   end if;
   if v_event.id is null or v_event.status in ('draft', 'proposed', 'cancelled') then
@@ -1287,6 +1374,7 @@ begin
   -- The helpers are only ever called from the functions above.
   foreach v_fn in array array[
     'app.fc_paise(numeric)',
+    'app.fc_clip(text,integer)',
     'app.fc_base(uuid)',
     'app.fc_flat(uuid)',
     'app.fc_today(uuid)',
@@ -1308,3 +1396,51 @@ begin
   end loop;
 end;
 $$;
+
+-- ---------------------------------------------------------------------------
+-- 8. A builder's handover code, asked about at most ten times a minute
+-- ---------------------------------------------------------------------------
+-- Founding a society from a builder's handover code asks Propalance, which
+-- limits callers by IP. Every Compences request reaches it from the same few
+-- server addresses, so one signed-in person trying codes in a loop would use
+-- up everybody's share. This counts each person's asks here, before
+-- Propalance is called. Only who asked and when is kept, never the code.
+create table public.handover_attempts (
+  id           uuid primary key default extensions.gen_random_uuid(),
+  user_id      uuid not null references public.profiles (id) on delete cascade,
+  attempted_at timestamptz not null default now()
+);
+create index handover_attempts_user_time on public.handover_attempts (user_id, attempted_at desc);
+alter table public.handover_attempts enable row level security;
+revoke all on public.handover_attempts from anon, authenticated;
+
+-- True when the signed-in person may ask Propalance about a code now, and
+-- counts the ask; false once they have asked ten times in the last minute,
+-- or when nobody is signed in.
+create function public.note_handover_attempt()
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+begin
+  if v_uid is null then
+    return false;
+  end if;
+  -- One person's asks, one at a time, so two at once cannot both slip under.
+  perform pg_advisory_xact_lock(hashtextextended('handover_attempts:' || v_uid::text, 0));
+  if (select count(*) from public.handover_attempts a
+       where a.user_id = v_uid and a.attempted_at > now() - interval '1 minute') >= 10 then
+    return false;
+  end if;
+  delete from public.handover_attempts a
+   where a.user_id = v_uid and a.attempted_at < now() - interval '1 day';
+  insert into public.handover_attempts (user_id) values (v_uid);
+  return true;
+end;
+$$;
+revoke execute on function public.note_handover_attempt() from public, anon;
+grant execute on function public.note_handover_attempt() to authenticated, service_role;

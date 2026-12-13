@@ -98,6 +98,8 @@ describe('a handover code needs somebody signed in', () => {
 
   it('does not found a society on a code that is no longer valid', async () => {
     auth.requireUser.mockResolvedValue({ id: 'user-1' });
+    const db = fakeSupabase();
+    supabase.getSupabase.mockResolvedValue(db);
     fetchSpy.mockResolvedValue(
       new Response(JSON.stringify({ error: 'not_found' }), { status: 404 }),
     );
@@ -113,6 +115,239 @@ describe('a handover code needs somebody signed in', () => {
     );
     expect(state.error).toMatch(/not valid/);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(supabase.getSupabase).not.toHaveBeenCalled();
+    expect(db.rpc).not.toHaveBeenCalledWith('create_society', expect.anything());
+  });
+});
+
+/** Propalance's answer for the project. */
+const handoverAnswer = {
+  project: { name: 'Arkala Heights', city: 'Bengaluru' },
+  flats: [
+    { block: 'Tower A', number: '101' },
+    { block: 'Tower A', number: '102' },
+  ],
+};
+const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+
+/**
+ * A stand-in for the founder's own Supabase session: rpc answers from
+ * `answers`, and every table query resolves to `rows` (or `single` for
+ * maybeSingle), recording how it was narrowed.
+ */
+function fakeSupabase(
+  answers: Record<string, { data?: unknown; error?: unknown }> = {
+    note_handover_attempt: { data: true },
+  },
+) {
+  const queries: { table: string; calls: [string, ...unknown[]][] }[] = [];
+  const single: Record<string, unknown> = {
+    units: { id: 'unit-102' },
+    memberships: { id: 'membership-1' },
+  };
+  const from = vi.fn((table: string) => {
+    const record = { table, calls: [] as [string, ...unknown[]][] };
+    queries.push(record);
+    const chain: Record<string, unknown> = {};
+    for (const method of ['select', 'eq', 'is', 'limit', 'insert', 'order']) {
+      chain[method] = (...args: unknown[]) => {
+        record.calls.push([method, ...args]);
+        return chain;
+      };
+    }
+    chain.maybeSingle = async () => ({ data: single[table] ?? null, error: null });
+    chain.then = (resolve: (value: unknown) => unknown) => resolve({ data: [], error: null });
+    return chain;
+  });
+  const rpc = vi.fn(async (fn: string, _args?: Record<string, unknown>) => ({
+    data: answers[fn]?.data ?? null,
+    error: answers[fn]?.error ?? null,
+  }));
+  return { rpc, from, queries };
+}
+
+describe('asking about a handover code is limited per person, here', () => {
+  it('asks Propalance nothing once the person has asked ten times this minute', async () => {
+    auth.requireUser.mockResolvedValue({ id: 'user-1' });
+    supabase.getSupabase.mockResolvedValue(
+      fakeSupabase({ note_handover_attempt: { data: false } }),
+    );
+    const { checkHandoverCode } = await import('@/app/onboarding/actions');
+    const state = await checkHandoverCode({}, form({ handover_code: 'HO-7KQ2-M9XD' }));
+    expect(state.error).toMatch(/Too many tries/);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the count cannot be read', async () => {
+    auth.requireUser.mockResolvedValue({ id: 'user-1' });
+    supabase.getSupabase.mockResolvedValue(
+      fakeSupabase({ note_handover_attempt: { error: { code: '08006' } } }),
+    );
+    const { checkHandoverCode, createSociety } = await import('@/app/onboarding/actions');
+    expect((await checkHandoverCode({}, form({ handover_code: 'HO-7KQ2-M9XD' }))).error).toMatch(
+      /could not check/,
+    );
+    expect(
+      (
+        await createSociety(
+          {},
+          form({
+            name: 'Arkala Heights',
+            city: 'Bengaluru',
+            phone: '9845010101',
+            handover_code: 'HO-7KQ2-M9XD',
+          }),
+        )
+      ).error,
+    ).toMatch(/could not check/);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('lists the builder’s flats for the founder to pick from', async () => {
+    auth.requireUser.mockResolvedValue({ id: 'user-1' });
+    supabase.getSupabase.mockResolvedValue(fakeSupabase());
+    fetchSpy.mockResolvedValue(ok(handoverAnswer));
+    const { checkHandoverCode } = await import('@/app/onboarding/actions');
+    const state = await checkHandoverCode({}, form({ handover_code: 'HO-7KQ2-M9XD' }));
+    expect(state.preview?.flatOptions).toEqual([
+      { value: 'TOWER A|101', label: 'TOWER A 101', tower: 'TOWER A' },
+      { value: 'TOWER A|102', label: 'TOWER A 102', tower: 'TOWER A' },
+    ]);
+  });
+});
+
+describe('with a handover, the founder lives in one of the builder’s flats', () => {
+  const founding = (extra: Record<string, string>) =>
+    form({
+      name: 'Arkala Heights',
+      city: 'Bengaluru',
+      phone: '9845010101',
+      // Typed into the plain flat field: ignored once a handover is used.
+      flat: 'A 703',
+      handover_code: 'HO-7KQ2-M9XD',
+      ...extra,
+    });
+
+  it('founds nothing when the picked flat is not one of them', async () => {
+    auth.requireUser.mockResolvedValue({ id: 'user-1' });
+    const db = fakeSupabase();
+    supabase.getSupabase.mockResolvedValue(db);
+    fetchSpy.mockResolvedValue(ok(handoverAnswer));
+    const { createSociety } = await import('@/app/onboarding/actions');
+    const state = await createSociety({}, founding({ handover_flat: 'A|703' }));
+    expect(state.fieldErrors?.handover_flat).toMatch(/builder’s list/);
+    expect(db.rpc).not.toHaveBeenCalledWith('create_society', expect.anything());
+  });
+
+  it('founds the society with no typed flat, adds the builder’s, and seats the founder in theirs', async () => {
+    auth.requireUser.mockResolvedValue({ id: 'user-1' });
+    const db = fakeSupabase({
+      note_handover_attempt: { data: true },
+      create_society: {
+        data: [{ status: 'ok', community_id: 'community-1', slug: 'arkala-heights' }],
+      },
+      set_member_unit: { data: 'ok' },
+    });
+    supabase.getSupabase.mockResolvedValue(db);
+    fetchSpy.mockImplementation(async () => ok(handoverAnswer));
+    const { createSociety } = await import('@/app/onboarding/actions');
+    await expect(createSociety({}, founding({ handover_flat: 'TOWER A|102' }))).rejects.toThrow(
+      Redirected,
+    );
+
+    // No "A 703" beside the builder's flats.
+    expect(db.rpc).toHaveBeenCalledWith(
+      'create_society',
+      expect.objectContaining({ p_flat: undefined }),
+    );
+    const unitLookup = db.queries.find(
+      (q) => q.table === 'units' && q.calls.some(([method]) => method === 'is' || method === 'eq'),
+    );
+    expect(db.queries.filter((q) => q.table === 'units').flatMap((q) => q.calls)).toEqual(
+      expect.arrayContaining([
+        ['eq', 'number', '102'],
+        ['eq', 'block', 'TOWER A'],
+      ]),
+    );
+    expect(unitLookup).toBeDefined();
+    expect(db.rpc).toHaveBeenCalledWith('set_member_unit', {
+      p_membership_id: 'membership-1',
+      p_unit_id: 'unit-102',
+    });
+    // Preview, then commit for the new society.
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(fetchSpy.mock.calls[1]![1].body))).toMatchObject({
+      commit: true,
+      communityId: 'community-1',
+    });
+  });
+});
+
+describe('finishing a handover again', () => {
+  it('turns away anyone who is not on the society’s committee', async () => {
+    const { retryHandoverCommit } = await import('@/app/onboarding/actions');
+    await expect(
+      retryHandoverCommit({}, form({ slug: 'arkala-heights', handover_code: 'HO-7KQ2-M9XD' })),
+    ).rejects.toBeInstanceOf(Redirected);
+    expect(auth.requireCapability).toHaveBeenCalledWith('arkala-heights', 'roles:manage');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('commits for the society in the URL, never one named in the form', async () => {
+    auth.requireCapability.mockResolvedValue({
+      community: { id: 'community-1', name: 'Arkala Heights' },
+    });
+    supabase.getSupabase.mockResolvedValue(fakeSupabase());
+    fetchSpy.mockResolvedValue(ok(handoverAnswer));
+    const { retryHandoverCommit } = await import('@/app/onboarding/actions');
+    await expect(
+      retryHandoverCommit(
+        {},
+        form({
+          slug: 'arkala-heights',
+          handover_code: 'HO-7KQ2-M9XD',
+          communityId: 'somebody-else',
+        }),
+      ),
+    ).rejects.toThrow(Redirected);
+    expect(JSON.parse(String(fetchSpy.mock.calls[0]![1].body))).toEqual({
+      code: 'HO-7KQ2-M9XD',
+      commit: true,
+      communityId: 'community-1',
+      societyName: 'Arkala Heights',
+    });
+  });
+
+  it('says what went wrong when it fails again', async () => {
+    auth.requireCapability.mockResolvedValue({
+      community: { id: 'community-1', name: 'Arkala Heights' },
+    });
+    supabase.getSupabase.mockResolvedValue(fakeSupabase());
+    fetchSpy.mockResolvedValue(new Response('{}', { status: 429 }));
+    const { retryHandoverCommit } = await import('@/app/onboarding/actions');
+    const state = await retryHandoverCommit(
+      {},
+      form({ slug: 'arkala-heights', handover_code: 'HO-7KQ2-M9XD' }),
+    );
+    expect(state.error).toMatch(/Too many tries/);
+  });
+});
+
+describe('unlinking says when it could not unlink', () => {
+  it('reports a store error as a failure to unlink, not as "not linked"', async () => {
+    auth.requireCapability.mockResolvedValue({
+      community: { id: 'community-1', name: 'Arkala Heights' },
+      user: { id: 'user-1' },
+    });
+    linkStore.liveFcLinkStore.mockReturnValue({
+      liveLink: async () => 'error',
+      secretFor: async () => null,
+      store: async () => null,
+      revoke: async () => 'error',
+      audit: async () => undefined,
+    });
+    const { unlinkFieldCompanion } =
+      await import('@/app/app/[community]/admin/integrations/actions');
+    const state = await unlinkFieldCompanion({}, form({ slug: 'arkala-heights' }));
+    expect(state.error).toBe('Could not unlink, please try again.');
   });
 });

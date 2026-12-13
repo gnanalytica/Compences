@@ -390,15 +390,28 @@ only requests signed with the secret of a live link.
 
 A society has at most one live link. Without `FIELD_COMPANION_URL` the card
 says linking isn't available, and an existing link can still be ended.
+`FIELD_COMPANION_URL` must be https (plain http only for `localhost` or
+`127.0.0.1`), and no call to it follows a redirect: a 3xx counts as no
+answer.
 
-**Unlinking** from Compences sends a signed
-`POST {FIELD_COMPANION_URL}/webhooks/compences/unlink` with body `{}`, then
-ends the link here whatever the answer was: a committee that wants out is not
-kept in by a server it cannot reach. The page says so when Field Companion
-could not be told. Field Companion may also end the link from its side with
-`POST /api/fc/unlink`. Either way the row is kept (who, since when, when it
-ended) and the secret is destroyed (`fc_link.unlinked` in `audit_logs` for an
-unlink made here).
+Field Companion uses the code before it answers, so when the code went out
+and no usable answer came back (a timeout, or a 200 of the wrong shape), or
+Field Companion answers 409 while this society has no live link here, it may
+hold a link Compences never stored. The committee is then told that a Field
+Companion admin needs to unlink it in **Field Companion → Settings →
+Compences** and make a new code. The same applies when a link could not be
+stored here and the undo could not reach Field Companion.
+
+**Unlinking** from Compences reads the link's secret, ends the link here, and
+then sends a signed `POST {FIELD_COMPANION_URL}/webhooks/compences/unlink`
+with body `{}`: a committee that wants out is not kept in by a server it
+cannot reach. The page says so when Field Companion could not be told, and
+says "Could not unlink, please try again" when the link could not be read or
+ended here. Field Companion may also end the link from its side with
+`POST /api/fc/unlink`, whose body must be exactly `{}` (anything else is
+`422 {"error":"invalid"}`, since the signature does not cover the path).
+Either way the row is kept (who, since when, when it ended) and the secret is
+destroyed (`fc_link.unlinked` in `audit_logs` for an unlink made here).
 
 ### Signing
 
@@ -414,7 +427,9 @@ The key is the 64-hex secret used as UTF-8 text, not hex-decoded. The signature
 is checked over the exact bytes received, before the body is parsed. A
 timestamp more than 300 seconds from our clock either way, an unknown or ended
 link, or a wrong signature all get the same `401 {"error":"unauthorized"}`.
-Bodies over 1 MB are refused. Both the signer and the verifier live in
+When the link cannot be looked up at all (the database did not answer), the
+answer is `503 {"error":"server_error"}`, which says nothing about whether the
+link exists and may be retried. Bodies over 1 MB are refused. Both the signer and the verifier live in
 `apps/web/src/lib/fc/signing.ts`.
 
 ### Who is asking
@@ -440,7 +455,16 @@ always the link's own; nothing in a body can name another.
 | `POST /api/fc/act`      | depends on the action | `{ok: true, result, url?}`; see below                                                                      |
 | `POST /api/fc/unlink`   | Field Companion       | `{unlinked: true}`                                                                                         |
 
-Amounts are in paise. Links (`url`, `appUrl`) are absolute.
+Amounts are in paise. Links (`url`, `appUrl`) are absolute. `receiptNo` is a
+string. Every text is cut to Field Companion's limit counted in UTF-16 units
+(names and society 200, flat, category and price 100, timezone 80, event,
+task, activity, role, listing and to-do titles 300, notice bodies and poll
+questions 500, an event description 1000), ending in `…` when cut. Lists stop
+at: 20 people, 10 events, 5 notices, 10 contributions, 50 tasks, activities
+and volunteer roles, 10 listings, 10 polls, 15 to-do items, 10 money events.
+`eventId` may be up to 200 characters, `query` 100 and `category` 100. A
+resident is not told about, and cannot update, a task on an event still being
+drawn up.
 
 `/api/fc/act` takes `{ref, phone, requestId, action, ...}`. `requestId` is a
 UUID; a repeat returns the first answer instead of acting twice.
@@ -453,6 +477,9 @@ UUID; a repeat returns the first answer instead of acting twice.
 | `add_task`          | staff, committee                      | `eventId`, `title` (≤120), `dueOn`                           |
 | `update_task`       | staff, committee, the task's assignee | `taskId`, `status`: `todo`, `in_progress`, `done`, `blocked` |
 | `file_expense`      | staff, committee                      | `eventId`, `name` (≤120), `amountPaise`, `vendor`, `note`    |
+
+`amountPaise` is a whole number, more than 0 and at most 100,000,000 (₹10,00,000;
+the contract's 10,00,00,000 paise in Indian grouping).
 
 A refusal is `{error, message}`: 403 `not_allowed`, 404 `not_found`, 409
 `not_possible` or `conflict`, 422 `invalid`.
@@ -487,14 +514,24 @@ phone number or amount ever comes across: only the project and its flats.
    ```
 
    The founder sees the project's name, city and number of flats, and chooses
-   to use it. A preview uses nothing up.
+   to use it. A preview uses nothing up. A tower or flat number longer than
+   20 characters (the limit in Admin → Flats) is left out; the preview says
+   how many, with up to three examples. Each signed-in person may ask about a
+   code ten times a minute (`note_handover_attempt`, counted here because
+   Propalance limits by IP and every Compences call comes from the same few
+   server addresses); if the count cannot be read the answer is no.
+   `PROPALANCE_URL` must be https (http only on `localhost`), and no redirect
+   is followed.
 
-4. When the society is created, the preview is fetched again (the flats are
-   never taken from the browser), `create_society` runs as the signed-in
-   founder, and the flats go in through the same path as **Admin → Flats**:
-   the tower is the block, in capitals; the unit is the flat number; a flat
-   the society already has, or one listed twice, is added once. Lists over
-   5,000 flats are refused, as they are in Admin → Flats.
+4. With a handover, the founder picks their own flat from the builder's list
+   instead of typing one (or none). When the society is created, the preview
+   is fetched again (the flats are never taken from the browser, and the
+   picked flat must be one of them), `create_society` runs as the signed-in
+   founder with no flat of its own, and the flats go in through the same path
+   as **Admin → Flats**: the tower is the block, in capitals; the unit is the
+   flat number; a flat listed twice is added once. Lists over 5,000 flats are
+   refused, as they are in Admin → Flats. The founder is then seated in the
+   flat they picked (`set_member_unit`).
 5. Compences then marks the code used:
 
    ```
@@ -504,5 +541,8 @@ phone number or amount ever comes across: only the project and its flats.
 
 If the flats cannot be added, the code is not marked used and the founder is
 told to add flats in Society settings. If marking it used fails, the society
-and its flats stay, and the founder is told the builder may need to use the
-code again; only a count is logged, never the code.
+and its flats stay. When Propalance was busy or out of reach, the founder gets
+a **Finish the handover** button that sends the commit again for the society
+they are on the committee of. When Propalance says the code is no longer
+valid, the founder is asked to check with the builder that the handover shows
+their society. Only a count is logged, never the code.

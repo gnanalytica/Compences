@@ -20,7 +20,10 @@ export function liveFcLinkStore(): FcLinkStore {
         .eq('community_id', communityId)
         .is('revoked_at', null)
         .maybeSingle();
-      if (error) console.error('[fc-link] live link read failed', error.code);
+      if (error) {
+        console.error('[fc-link] live link read failed', error.code);
+        return 'error';
+      }
       return data ? { id: data.id, fcLinkId: data.fc_link_id, orgName: data.fc_org_name } : null;
     },
 
@@ -49,8 +52,11 @@ export function liveFcLinkStore(): FcLinkStore {
 
     async revoke(fcLinkId) {
       const { data, error } = await db.rpc('fc_unlink', { p_fc_link: fcLinkId });
-      if (error) console.error('[fc-link] unlink failed', error.code);
-      return data === true;
+      if (error) {
+        console.error('[fc-link] unlink failed', error.code);
+        return 'error';
+      }
+      return data === true ? 'revoked' : 'not_linked';
     },
 
     async audit({ communityId, actorUserId, action, entityId, metadata }) {

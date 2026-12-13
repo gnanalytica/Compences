@@ -3,12 +3,16 @@ import {
   HANDOVER_MESSAGES,
   HANDOVER_PATH,
   MAX_HANDOVER_FLATS,
+  MAX_TOWER_LENGTH,
   askHandover,
   describeHandover,
   finishHandover,
+  flatKey,
+  flatLabel,
   normaliseHandoverCode,
   propalanceUrl,
   readHandover,
+  retryCommitMessage,
 } from '@/lib/propalance/handover';
 
 const BASE = 'https://pl.example.test';
@@ -34,10 +38,20 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 describe('PROPALANCE_URL', () => {
-  it('is optional, and only an http(s) origin counts', () => {
+  it('is optional, and only an https address counts', () => {
     expect(propalanceUrl({})).toBeNull();
     expect(propalanceUrl({ PROPALANCE_URL: 'javascript:alert(1)' })).toBeNull();
+    expect(propalanceUrl({ PROPALANCE_URL: 'http://pl.example.test' })).toBeNull();
     expect(propalanceUrl({ PROPALANCE_URL: 'https://pl.example.test//' })).toBe(BASE);
+  });
+
+  it('allows http only for a server on this machine', () => {
+    expect(propalanceUrl({ PROPALANCE_URL: 'http://localhost:3001' })).toBe(
+      'http://localhost:3001',
+    );
+    expect(propalanceUrl({ PROPALANCE_URL: 'http://127.0.0.1:3001' })).toBe(
+      'http://127.0.0.1:3001',
+    );
   });
 });
 
@@ -71,6 +85,7 @@ describe('reading a handover into flats', () => {
     ]);
     expect(handover?.towers).toBe(2);
     expect(handover?.skipped).toBe(0);
+    expect(handover?.tooLong).toEqual({ count: 0, examples: [] });
     expect(describeHandover(handover!)).toBe('3 flats in 2 towers');
   });
 
@@ -91,7 +106,7 @@ describe('reading a handover into flats', () => {
     expect(describeHandover(handover!)).toBe('1 flat');
   });
 
-  it('leaves out blanks, labels too long to be flats and repeats, and counts them', () => {
+  it('leaves out blanks and repeats, and counts them', () => {
     const handover = readHandover({
       project,
       flats: [
@@ -99,14 +114,44 @@ describe('reading a handover into flats', () => {
         { block: 'a', number: '101' }, // the same flat, written differently
         { block: 'A', number: '  ' },
         { block: 'A' },
-        { block: 'A', number: 'x'.repeat(21) },
-        { block: 'T'.repeat(61), number: '1' },
         null,
         'A-101',
       ],
     });
     expect(handover?.flats).toHaveLength(1);
-    expect(handover?.skipped).toBe(7);
+    expect(handover?.skipped).toBe(5);
+    expect(handover?.tooLong.count).toBe(0);
+  });
+
+  it('keeps to the tower and number lengths Admin → Flats allows, and names what it left out', () => {
+    expect(MAX_TOWER_LENGTH).toBe(20);
+    const handover = readHandover({
+      project,
+      flats: [
+        { block: 'T'.repeat(20), number: '1' }, // exactly 20: fits
+        { block: 'Prestige Lakeside Habitat Tower 12', number: '703' },
+        { block: 'Prestige Lakeside Habitat Tower 12', number: '704' },
+        { block: 'A', number: 'x'.repeat(21) },
+        { block: 'Prestige Lakeside Habitat Tower 14', number: '101' },
+        { block: 'Prestige Lakeside Habitat Tower 14', number: '101' }, // a repeat
+      ],
+    });
+    expect(handover?.flats.map(flatLabel)).toEqual([`${'T'.repeat(20)} 1`]);
+    expect(handover?.tooLong.count).toBe(4);
+    expect(handover?.tooLong.examples).toEqual([
+      'PRESTIGE LAKESIDE HABITAT TOWER 12 703',
+      'PRESTIGE LAKESIDE HABITAT TOWER 12 704',
+      `A ${'x'.repeat(21)}`,
+    ]);
+    expect(handover?.skipped).toBe(1);
+  });
+
+  it('gives each flat one key and one label, as the founder picks it', () => {
+    const [first] = readHandover(answer)!.flats;
+    expect(flatKey(first!)).toBe('TOWER A|101');
+    expect(flatLabel(first!)).toBe('TOWER A 101');
+    expect(flatKey({ block: null, number: '7' })).toBe('|7');
+    expect(flatLabel({ block: null, number: '7' })).toBe('7');
   });
 
   it('is not a handover without a project name or a list of flats', () => {
@@ -146,6 +191,7 @@ describe('asking Propalance about a code', () => {
     const [url, init] = fetch.mock.calls[0]!;
     expect(url).toBe(`${BASE}${HANDOVER_PATH}`);
     expect(init.method).toBe('POST');
+    expect(init.redirect).toBe('manual');
     expect(JSON.parse(String(init.body))).toEqual({ code: 'HO-7KQ2-M9XD' });
   });
 
@@ -182,6 +228,8 @@ describe('asking Propalance about a code', () => {
     [429, 'rate_limited'],
     [400, 'unreachable'],
     [503, 'unreachable'],
+    [301, 'unreachable'],
+    [308, 'unreachable'],
   ] as const)('maps a %i to %s', async (status, reason) => {
     expect(
       await askHandover('HO-7KQ2-M9XD', { baseUrl: BASE, fetch: async () => json({}, status) }),
@@ -218,16 +266,67 @@ describe('finishing a handover once the society exists', () => {
     handover,
     communityId: COMMUNITY,
     societyName: 'Arkala Heights',
+    founderFlat: handover.flats[1]!,
   };
+  const seatFounder = vi.fn(async () => true);
 
-  it('adds the flats, then commits the code', async () => {
-    const insertFlats = vi.fn(async () => ({ added: 3, skipped: 0 }));
-    const fetch = vi.fn(async (_url: string, _init: RequestInit) => json(answer));
-    const result = await finishHandover(input, { baseUrl: BASE, fetch, insertFlats });
+  it('adds the flats, seats the founder in the one they picked, then commits the code', async () => {
+    const order: string[] = [];
+    const insertFlats = vi.fn(async () => {
+      order.push('flats');
+      return { added: 3, skipped: 0 };
+    });
+    const seat = vi.fn(async () => {
+      order.push('seat');
+      return true;
+    });
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => {
+      order.push('commit');
+      return json(answer);
+    });
+    const result = await finishHandover(input, {
+      baseUrl: BASE,
+      fetch,
+      insertFlats,
+      seatFounder: seat,
+    });
 
     expect(result).toEqual({ ok: true, added: 3 });
     expect(insertFlats).toHaveBeenCalledWith(handover.flats);
+    // The founder's flat is one of the builder's, never a second one beside it.
+    expect(seat).toHaveBeenCalledWith(handover.flats[1]);
+    expect(order).toEqual(['flats', 'seat', 'commit']);
     expect(JSON.parse(String(fetch.mock.calls[0]![1].body)).commit).toBe(true);
+  });
+
+  it('seats nobody when the founder does not live there', async () => {
+    const seat = vi.fn(async () => true);
+    const result = await finishHandover(
+      { ...input, founderFlat: null },
+      {
+        baseUrl: BASE,
+        fetch: async () => json(answer),
+        insertFlats: async () => ({ added: 3, skipped: 0 }),
+        seatFounder: seat,
+      },
+    );
+    expect(result).toEqual({ ok: true, added: 3 });
+    expect(seat).not.toHaveBeenCalled();
+  });
+
+  it('still commits, and says so, when the founder could not be seated', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const fetch = vi.fn(async () => json(answer));
+    const result = await finishHandover(input, {
+      baseUrl: BASE,
+      fetch,
+      insertFlats: async () => ({ added: 3, skipped: 0 }),
+      seatFounder: async () => false,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ ok: false, step: 'seat', added: 3, retry: false });
+    if (!result.ok) expect(result.message).toMatch(/own flat/);
+    error.mockRestore();
   });
 
   it('does not commit the code when the flats could not be added', async () => {
@@ -236,22 +335,54 @@ describe('finishing a handover once the society exists', () => {
       baseUrl: BASE,
       fetch,
       insertFlats: async () => ({ error: 'nope' }),
+      seatFounder,
     });
-    expect(result).toMatchObject({ ok: false, step: 'flats' });
+    expect(result).toMatchObject({ ok: false, step: 'flats', retry: false });
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('keeps the society and says the builder may need the code again when the commit fails', async () => {
+  it.each([
+    [429, 'rate_limited'],
+    [503, 'unreachable'],
+  ])('keeps the society and offers a retry when the commit gets a %i', async (status) => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const result = await finishHandover(input, {
+      baseUrl: BASE,
+      fetch: async () => json({}, status),
+      insertFlats: async () => ({ added: 3, skipped: 0 }),
+      seatFounder,
+    });
+    expect(result).toMatchObject({ ok: false, step: 'commit', added: 3, retry: true });
+    if (!result.ok) expect(result.message).toMatch(/Try again below/);
+    // A count is logged; the code never is.
+    expect(JSON.stringify(error.mock.calls)).not.toContain('7KQ2');
+    error.mockRestore();
+  });
+
+  it('says the code is no longer valid, offering no retry, when the commit gets a 404', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const result = await finishHandover(input, {
       baseUrl: BASE,
       fetch: async () => json({ error: 'not_found' }, 404),
       insertFlats: async () => ({ added: 3, skipped: 0 }),
+      seatFounder,
     });
-    expect(result).toMatchObject({ ok: false, step: 'commit', added: 3 });
-    if (!result.ok) expect(result.message).toMatch(/builder may need to use the code again/);
-    // A count is logged; the code never is.
+    expect(result).toMatchObject({ ok: false, step: 'commit', added: 3, retry: false });
+    if (!result.ok) {
+      expect(result.message).toMatch(/not valid/);
+      expect(result.message).toMatch(/check that the handover shows your society/);
+    }
     expect(JSON.stringify(error.mock.calls)).not.toContain('7KQ2');
     error.mockRestore();
+  });
+
+  it('words a retried commit’s failure without blaming another society', () => {
+    expect(retryCommitMessage({ ok: true, handover })).toBeNull();
+    expect(retryCommitMessage({ ok: false, reason: 'not_found' })).toMatch(
+      /this society’s earlier try may already have used it/,
+    );
+    expect(retryCommitMessage({ ok: false, reason: 'rate_limited' })).toBe(
+      HANDOVER_MESSAGES.rate_limited,
+    );
   });
 });

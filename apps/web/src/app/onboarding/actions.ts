@@ -15,8 +15,9 @@ import {
   residentPhoneSchema,
   uuid,
 } from '@compences/core';
+import type { FlatRow } from '@compences/core';
 import { getSupabase } from '@/lib/supabase/server';
-import { requireUser } from '@/lib/auth';
+import { requireCapability, requireUser } from '@/lib/auth';
 import { fieldErrors, friendlyDbError, type ActionState } from '@/lib/action-state';
 import { insertMissingFlats } from '@/lib/units';
 import {
@@ -24,8 +25,11 @@ import {
   askHandover,
   describeHandover,
   finishHandover,
+  flatKey,
+  flatLabel,
   normaliseHandoverCode,
   propalanceUrl,
+  retryCommitMessage,
   type Handover,
 } from '@/lib/propalance/handover';
 
@@ -148,10 +152,25 @@ export async function withdrawJoinRequest(formData: FormData): Promise<void> {
 }
 
 /**
+ * Asking Propalance about a code is counted per signed-in person, here,
+ * before Propalance is called: Propalance limits by IP, and every Compences
+ * request reaches it from the same few server addresses. Ten a minute each.
+ * If the count cannot be read the answer is no.
+ */
+async function mayAskAboutHandover(): Promise<string | null> {
+  const supabase = await getSupabase();
+  const { data, error } = await supabase.rpc('note_handover_attempt');
+  if (error) return 'We could not check the code just now. Please try again in a minute.';
+  return data === true ? null : HANDOVER_MESSAGES.rate_limited;
+}
+
+/**
  * A builder's handover code, looked at before the society exists. Shows the
- * founder the project and how many flats would come with it; files nothing and
- * uses nothing up. The flats themselves are fetched again when the society is
- * created, so nothing the browser sends back is taken as a flat.
+ * founder the project, how many flats would come with it and which were left
+ * out, and lists the flats so the founder can pick their own; files nothing
+ * and uses nothing up. The flats themselves are fetched again when the society
+ * is created, so nothing the browser sends back is taken as a flat: the flat
+ * the founder picks has to be one of them.
  */
 export type HandoverState = ActionState & {
   code?: string;
@@ -162,7 +181,12 @@ export type HandoverState = ActionState & {
     pincode: string | null;
     flats: number;
     summary: string;
+    /** Entries with no flat number, or repeats. */
     skipped: number;
+    /** Flats left out because a tower or number is longer than 20 characters. */
+    tooLong: { count: number; examples: string[] };
+    /** The flats, for the founder to pick theirs: value is flatKey, label flatLabel. */
+    flatOptions: { value: string; label: string; tower: string | null }[];
   };
 };
 
@@ -172,6 +196,9 @@ export async function checkHandoverCode(
 ): Promise<HandoverState> {
   await requireUser();
 
+  const refused = await mayAskAboutHandover();
+  if (refused) return { error: refused };
+
   const result = await askHandover(formData.get('handover_code'), { baseUrl: propalanceUrl() });
   if (!result.ok) {
     return result.reason === 'invalid_code' || result.reason === 'not_found'
@@ -179,7 +206,7 @@ export async function checkHandoverCode(
       : { error: HANDOVER_MESSAGES[result.reason] };
   }
 
-  const { project, flats, skipped } = result.handover;
+  const { project, flats, skipped, tooLong } = result.handover;
   return {
     code: normaliseHandoverCode(formData.get('handover_code')) ?? undefined,
     preview: {
@@ -192,6 +219,12 @@ export async function checkHandoverCode(
       flats: flats.length,
       summary: describeHandover(result.handover),
       skipped,
+      tooLong,
+      flatOptions: flats.map((row) => ({
+        value: flatKey(row),
+        label: flatLabel(row),
+        tower: row.block,
+      })),
     },
   };
 }
@@ -212,15 +245,54 @@ export async function checkHandoverCode(
  * instead of being sent on as if all was well.
  */
 export type CreateSocietyState = ActionState & {
-  /** Set when the society exists but the handover did not fully finish. */
-  created?: { slug: string; note: string };
+  /**
+   * Set when the society exists but the handover did not fully finish.
+   * `retry` when sending the commit again could help (retryHandoverCommit).
+   */
+  created?: { slug: string; note: string; retry: boolean };
 };
+
+/**
+ * Puts the founder in the flat they picked from the builder's list, once the
+ * flats are in: found by its exact tower and number, then set_member_unit,
+ * which the founder may call as the society's committee.
+ */
+async function seatFounder(
+  supabase: Awaited<ReturnType<typeof getSupabase>>,
+  communityId: string,
+  userId: string,
+  flat: FlatRow,
+): Promise<boolean> {
+  let unitQuery = supabase
+    .from('units')
+    .select('id')
+    .eq('community_id', communityId)
+    .eq('number', flat.number);
+  unitQuery = flat.block ? unitQuery.eq('block', flat.block) : unitQuery.is('block', null);
+  const [{ data: unit }, { data: membership }] = await Promise.all([
+    unitQuery.limit(1).maybeSingle(),
+    supabase
+      .from('memberships')
+      .select('id')
+      .eq('community_id', communityId)
+      .eq('user_id', userId)
+      .maybeSingle(),
+  ]);
+  if (!unit || !membership) return false;
+  const { data, error } = await supabase.rpc('set_member_unit', {
+    p_membership_id: membership.id,
+    p_unit_id: unit.id,
+  });
+  return !error && data === 'ok';
+}
 
 export async function createSociety(
   _prev: CreateSocietyState,
   formData: FormData,
 ): Promise<CreateSocietyState> {
-  await requireUser();
+  const user = await requireUser();
+
+  const handoverCode = String(formData.get('handover_code') ?? '').trim();
 
   const parsed = foundSocietySchema.safeParse({
     name: formData.get('name'),
@@ -228,16 +300,31 @@ export async function createSociety(
     address: String(formData.get('address') ?? ''),
     pincode: String(formData.get('pincode') ?? ''),
     phone: formData.get('phone'),
-    flat: String(formData.get('flat') ?? ''),
+    // With a handover the founder picks their flat from the builder's list
+    // (handover_flat) instead of typing one, so a typed label never becomes a
+    // second flat beside the builder's.
+    flat: handoverCode ? '' : String(formData.get('flat') ?? ''),
   });
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
 
-  const handoverCode = String(formData.get('handover_code') ?? '').trim();
   let handover: Handover | null = null;
+  let founderFlat: FlatRow | null = null;
   if (handoverCode) {
+    const refused = await mayAskAboutHandover();
+    if (refused) return { error: refused };
     const preview = await askHandover(handoverCode, { baseUrl: propalanceUrl() });
     if (!preview.ok) return { error: HANDOVER_MESSAGES[preview.reason] };
     handover = preview.handover;
+
+    const picked = String(formData.get('handover_flat') ?? '');
+    if (picked) {
+      founderFlat = handover.flats.find((row) => flatKey(row) === picked) ?? null;
+      if (!founderFlat) {
+        return {
+          fieldErrors: { handover_flat: 'Pick your flat from the builder’s list, or none.' },
+        };
+      }
+    }
   }
 
   const supabase = await getSupabase();
@@ -247,7 +334,7 @@ export async function createSociety(
     p_address: parsed.data.address,
     p_pincode: parsed.data.pincode,
     p_phone: parsed.data.phone,
-    p_flat: parsed.data.flat,
+    p_flat: handover ? undefined : parsed.data.flat,
   });
   if (error) return { error: friendlyDbError(error) };
 
@@ -270,19 +357,48 @@ export async function createSociety(
   if (handover && row.community_id) {
     const communityId = row.community_id;
     const finished = await finishHandover(
-      { code: handoverCode, handover, communityId, societyName: parsed.data.name },
+      { code: handoverCode, handover, communityId, societyName: parsed.data.name, founderFlat },
       {
         baseUrl: propalanceUrl(),
         // The founder is now the committee, so their own session may add
-        // flats, exactly as Admin → Flats does.
+        // flats, exactly as Admin → Flats does, and seat a member in one.
         insertFlats: (rows) => insertMissingFlats(supabase, communityId, rows),
+        seatFounder: (flat) => seatFounder(supabase, communityId, user.id, flat),
       },
     );
-    if (!finished.ok) return { created: { slug: row.slug, note: finished.message } };
+    if (!finished.ok) {
+      return { created: { slug: row.slug, note: finished.message, retry: finished.retry } };
+    }
   }
 
   // The welcome card on the society's home page takes it from here.
   redirect(`/app/${row.slug}`);
+}
+
+/**
+ * Sends the handover's commit again, when it did not go through the first
+ * time (Propalance busy or out of reach). The committee of the society in the
+ * URL only; the society the code is marked as used by is always that one,
+ * never one named in the form. Counted like any other ask.
+ */
+export async function retryHandoverCommit(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const slug = String(formData.get('slug') ?? '');
+  const context = await requireCapability(slug, 'roles:manage');
+
+  const refused = await mayAskAboutHandover();
+  if (refused) return { error: refused };
+
+  const result = await askHandover(
+    formData.get('handover_code'),
+    { baseUrl: propalanceUrl() },
+    { communityId: context.community.id, societyName: context.community.name },
+  );
+  const failed = retryCommitMessage(result);
+  if (failed) return { error: failed };
+  redirect(`/app/${slug}`);
 }
 
 /**

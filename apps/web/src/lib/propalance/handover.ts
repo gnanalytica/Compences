@@ -1,4 +1,5 @@
 import type { FlatRow } from '@compences/core';
+import { isRedirect, serviceUrl } from '@/lib/outbound';
 
 /**
  * Setting a society up from a builder's handover code (contract v1, section 5,
@@ -16,7 +17,8 @@ import type { FlatRow } from '@compences/core';
  * marks the code used by that society. No buyer, phone or amount ever comes
  * across: only the project and its flats.
  *
- * Nothing here logs a code; failures log a status or a count at most.
+ * Nothing here logs a code; failures log a status or a count at most. Calls
+ * go to an https address only and follow no redirect (lib/outbound.ts).
  */
 
 export const HANDOVER_PATH = '/api/compences/handover';
@@ -24,9 +26,16 @@ export const HANDOVER_PATH = '/api/compences/handover';
 /** The most flats one handover may carry, as in Admin → Flats. */
 export const MAX_HANDOVER_FLATS = 5000;
 
-/** Longest tower and flat labels taken from a handover; longer ones are left out. */
-export const MAX_TOWER_LENGTH = 60;
+/**
+ * Longest tower and flat labels taken from a handover, the same as Admin →
+ * Flats allows (unitSchema, createUnitSchema), so a handed-over flat can be
+ * edited there later. Longer ones are left out, and the founder is told.
+ */
+export const MAX_TOWER_LENGTH = 20;
 export const MAX_FLAT_LENGTH = 20;
+
+/** How many of the flats left out for length the preview names. */
+const TOO_LONG_EXAMPLES = 3;
 
 const CALL_TIMEOUT_MS = 10_000;
 
@@ -38,18 +47,11 @@ const CROCKFORD = /^[0-9A-HJKMNP-TV-Z]{8}$/;
 
 /**
  * Where Propalance lives, or null when this deployment does not offer
- * handovers (the field is hidden then). Only http(s) origins count.
+ * handovers (the field is hidden then). Only an https address counts (http
+ * only on this machine).
  */
 export function propalanceUrl(env: Record<string, string | undefined> = process.env) {
-  const raw = env.PROPALANCE_URL?.trim();
-  if (!raw) return null;
-  try {
-    const url = new URL(raw);
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
-    return raw.replace(/\/+$/, '');
-  } catch {
-    return null;
-  }
+  return serviceUrl(env.PROPALANCE_URL);
 }
 
 /**
@@ -79,11 +81,24 @@ export type Handover = {
   project: HandoverProject;
   /** Ready for units: tower upper-cased like a pasted list, each flat once. */
   flats: FlatRow[];
-  /** Flats in the answer that could not be used (blank, too long, repeated). */
+  /** Entries in the answer with no flat number, or repeating one already read. */
   skipped: number;
+  /** Flats left out because their tower or number is longer than Admin → Flats allows. */
+  tooLong: { count: number; examples: string[] };
   /** Distinct towers among `flats`; 0 when the project has none. */
   towers: number;
 };
+
+/**
+ * One flat as a single value, the same for the preview's list and for the
+ * flat the founder picks from it: tower and number, as the flats store them.
+ */
+export const flatKey = (row: Pick<FlatRow, 'block' | 'number'>) =>
+  `${row.block ?? ''}|${row.number}`;
+
+/** A flat as the founder reads it: "TOWER A 703", or just "703". */
+export const flatLabel = (row: Pick<FlatRow, 'block' | 'number'>) =>
+  row.block ? `${row.block} ${row.number}` : row.number;
 
 const line = (value: unknown, max: number): string | null => {
   if (typeof value !== 'string') return null;
@@ -95,8 +110,10 @@ const line = (value: unknown, max: number): string | null => {
  * Propalance's answer as flats this society can take, or null when it is not
  * a handover at all (no project name, flats not a list, or more than 5,000 of
  * them). Each flat is read the way a pasted list is: the tower in capitals,
- * the number as written. A flat with no number, a label too long to be one,
- * or a repeat of a flat already read is counted in `skipped`, not added.
+ * the number as written. A flat with no number, or a repeat of one already
+ * read, is counted in `skipped`; one whose tower or number is longer than
+ * Admin → Flats takes is counted, with a few examples, in `tooLong`. Neither
+ * is added.
  */
 export function readHandover(json: unknown): Handover | null {
   if (!json || typeof json !== 'object' || Array.isArray(json)) return null;
@@ -109,19 +126,24 @@ export function readHandover(json: unknown): Handover | null {
   const rows: FlatRow[] = [];
   const seen = new Set<string>();
   let skipped = 0;
+  const tooLong = { count: 0, examples: [] as string[] };
   for (const flat of flats) {
     const f = (flat && typeof flat === 'object' ? flat : {}) as Record<string, unknown>;
-    const number = typeof f.number === 'string' ? f.number.trim() : '';
+    const number = typeof f.number === 'string' ? f.number.replace(/\s+/g, ' ').trim() : '';
     const tower = typeof f.block === 'string' ? f.block.replace(/\s+/g, ' ').trim() : '';
     const block = tower ? tower.toUpperCase() : null;
     const key = `${block ?? ''}|${number.toUpperCase()}`;
-    if (
-      !number ||
-      number.length > MAX_FLAT_LENGTH ||
-      tower.length > MAX_TOWER_LENGTH ||
-      seen.has(key)
-    ) {
+    if (!number || seen.has(key)) {
       skipped += 1;
+      continue;
+    }
+    if (number.length > MAX_FLAT_LENGTH || tower.length > MAX_TOWER_LENGTH) {
+      tooLong.count += 1;
+      if (tooLong.examples.length < TOO_LONG_EXAMPLES) {
+        // Shortened for the preview line; the flat itself is left out whole.
+        tooLong.examples.push(flatLabel({ block, number }).slice(0, 80));
+      }
+      seen.add(key);
       continue;
     }
     seen.add(key);
@@ -138,6 +160,7 @@ export function readHandover(json: unknown): Handover | null {
     },
     flats: rows,
     skipped,
+    tooLong,
     towers: new Set(rows.flatMap((row) => (row.block ? [row.block] : []))).size,
   };
 }
@@ -196,10 +219,15 @@ export async function askHandover(
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
       cache: 'no-store',
+      redirect: 'manual',
       signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
     });
   } catch {
     console.error('[handover] call failed to connect');
+    return { ok: false, reason: 'unreachable' };
+  }
+  if (isRedirect(response)) {
+    console.error('[handover] call was redirected', response.status);
     return { ok: false, reason: 'unreachable' };
   }
   if (response.status === 404) return { ok: false, reason: 'not_found' };
@@ -230,25 +258,52 @@ export function describeHandover(handover: Handover): string {
   return handover.towers > 1 ? `${flats} in ${handover.towers} towers` : flats;
 }
 
+/** What the founder is told when the commit did not go through, by why. */
+function commitMessage(reason: HandoverFailure, added: number): string {
+  const flats = `${added} flat${added === 1 ? '' : 's'}`;
+  if (reason === 'not_found') {
+    return `Your society is set up with ${flats} from the handover, but your builder’s system now says the code is not valid: it may have expired, or been used already, perhaps by an earlier try from this society. Ask your builder to check that the handover shows your society.`;
+  }
+  return `Your society is set up with ${flats} from the handover, but we could not tell your builder’s system that the code was used. Try again below; until then the code still looks unused on their side.`;
+}
+
 export type FinishResult =
   | { ok: true; added: number }
-  | { ok: false; step: 'flats' | 'commit'; added: number; message: string };
+  | {
+      ok: false;
+      step: 'flats' | 'seat' | 'commit';
+      added: number;
+      message: string;
+      /** Whether sending the commit again could help. */
+      retry: boolean;
+    };
 
 /**
  * After the society exists: its flats go in through the same path as Admin →
- * Flats, then Propalance is told the code was used by this society.
+ * Flats, the founder is seated in the flat they picked from the builder's
+ * list, then Propalance is told the code was used by this society.
  *
- * Either step failing leaves the society as it is; the founder is told what
- * did not happen. If the flats could not all be added the code is not used up.
- * If the commit fails, the code may still look unused on the builder's side,
- * and only a count is logged, never the code.
+ * Any step failing leaves the society as it is; the founder is told what did
+ * not happen. If the flats could not all be added the code is not used up.
+ * If the founder could not be seated, the commit still goes. If the commit
+ * fails for a reason a retry could fix, the founder is offered one
+ * (retryHandoverCommit). Only counts are logged, never the code.
  */
 export async function finishHandover(
-  input: { code: string; handover: Handover; communityId: string; societyName: string },
+  input: {
+    code: string;
+    handover: Handover;
+    communityId: string;
+    societyName: string;
+    /** The founder's own flat, one of `handover.flats`, or null. */
+    founderFlat: FlatRow | null;
+  },
   deps: HandoverDeps & {
     insertFlats: (
       rows: FlatRow[],
     ) => Promise<{ error: string } | { added: number; skipped: number }>;
+    /** Seats the founder in one of the flats just added; true when done. */
+    seatFounder: (flat: FlatRow) => Promise<boolean>;
   },
 ): Promise<FinishResult> {
   const inserted = await deps.insertFlats(input.handover.flats);
@@ -258,10 +313,17 @@ export async function finishHandover(
       ok: false,
       step: 'flats',
       added: 0,
+      retry: false,
       message:
         'Your society is set up, but its flats could not all be added from the handover code. Check them, and add any that are missing, in Society settings → Flats.',
     };
   }
+
+  const seated = input.founderFlat ? await deps.seatFounder(input.founderFlat) : true;
+  if (!seated) console.error('[handover] founder not seated');
+  const seatNote = seated
+    ? ''
+    : ' We could not put you in your own flat; set it from your name on the People page.';
 
   const committed = await askHandover(input.code, deps, {
     communityId: input.communityId,
@@ -276,10 +338,29 @@ export async function finishHandover(
       ok: false,
       step: 'commit',
       added: inserted.added,
+      retry: committed.reason !== 'not_found' && committed.reason !== 'invalid_code',
+      message: commitMessage(committed.reason, inserted.added) + seatNote,
+    };
+  }
+  if (!seated) {
+    return {
+      ok: false,
+      step: 'seat',
+      added: inserted.added,
+      retry: false,
       message: `Your society is set up with ${inserted.added} flat${
         inserted.added === 1 ? '' : 's'
-      } from the handover, but we could not tell your builder’s system that the code was used. The builder may need to use the code again, or make a new one, to close the handover on their side.`,
+      } from the handover.${seatNote}`,
     };
   }
   return { ok: true, added: inserted.added };
+}
+
+/** The sentence shown after a retried commit fails, or null when it went through. */
+export function retryCommitMessage(result: HandoverResult): string | null {
+  if (result.ok) return null;
+  if (result.reason === 'not_found') {
+    return 'Your builder’s system says the code is not valid any more: it may have expired, or this society’s earlier try may already have used it. Ask your builder to check that the handover shows your society.';
+  }
+  return HANDOVER_MESSAGES[result.reason];
 }

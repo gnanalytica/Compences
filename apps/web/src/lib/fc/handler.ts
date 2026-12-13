@@ -12,6 +12,11 @@ import { fcSignatureMatches, readFcHeaders } from './signing';
  *   2. the body is within the cap
  *   3. the link is live, and its secret signs these exact bytes
  *
+ * The one other answer at step 3 is a 503 when the link could not be looked
+ * up at all (the database did not answer). That says nothing about whether a
+ * link exists, and Field Companion retries a 5xx, where a 401 would tell a
+ * resident they are not allowed.
+ *
  * Only then is the body parsed. The society every query runs against is the
  * one the link belongs to; nothing in the body can name another. Routes that
  * act for a member pass the member's ref and phone to SQL, which re-checks
@@ -67,13 +72,19 @@ export const fcJson = (body: unknown, status = 200) =>
 
 const unauthorized = () => fcJson({ error: 'unauthorized' }, 401);
 
-/** The live link a request names, or null whatever went wrong. */
-async function findLink(db: FcDb, linkId: string): Promise<(FcLink & { secret: string }) | null> {
+/**
+ * The live link a request names; null when there is none (or it has ended),
+ * 'error' when the lookup itself failed.
+ */
+async function findLink(
+  db: FcDb,
+  linkId: string,
+): Promise<(FcLink & { secret: string }) | null | 'error'> {
   try {
     const { data, error } = await db.rpc('fc_link_lookup', { p_fc_link: linkId });
     if (error) {
       console.error('[fc] link lookup failed', error.code);
-      return null;
+      return 'error';
     }
     const row = Array.isArray(data) ? data[0] : null;
     if (!row?.community_id || !row?.secret || !row?.community_slug) return null;
@@ -84,9 +95,8 @@ async function findLink(db: FcDb, linkId: string): Promise<(FcLink & { secret: s
       secret: String(row.secret),
     };
   } catch {
-    // An unreachable database is not a reason to answer differently.
     console.error('[fc] link lookup threw');
-    return null;
+    return 'error';
   }
 }
 
@@ -164,6 +174,7 @@ export function fcRoute(
 
     const db = deps.db();
     const link = await findLink(db, headers.linkId);
+    if (link === 'error') return fcJson({ error: 'server_error' }, 503);
     if (!link || !fcSignatureMatches(link.secret, headers.timestamp, bytes, headers.signature)) {
       return unauthorized();
     }

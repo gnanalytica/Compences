@@ -1969,6 +1969,32 @@ export type Database = {
           }
         ]
       }
+      handover_attempts: {
+        Row: {
+          id: string
+          user_id: string
+          attempted_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          attempted_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          attempted_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "handover_attempts_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       invite_code_attempts: {
         Row: {
           id: string
@@ -3627,6 +3653,10 @@ export type Database = {
         p_code: string
       }
         Returns: string
+      }
+      note_handover_attempt: {
+        Args: { [_ in never]: never }
+        Returns: boolean
       }
       preview_invite_code: {
         Args: {

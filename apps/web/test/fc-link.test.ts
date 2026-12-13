@@ -29,7 +29,7 @@ function fakeStore(overrides: Partial<FcLinkStore> = {}) {
     liveLink: vi.fn<FcLinkStore['liveLink']>(overrides.liveLink ?? (async () => null)),
     secretFor: vi.fn<FcLinkStore['secretFor']>(overrides.secretFor ?? (async () => SECRET)),
     store: vi.fn<FcLinkStore['store']>(overrides.store ?? (async () => ROW_ID)),
-    revoke: vi.fn<FcLinkStore['revoke']>(overrides.revoke ?? (async () => true)),
+    revoke: vi.fn<FcLinkStore['revoke']>(overrides.revoke ?? (async () => 'revoked' as const)),
     audit: vi.fn<FcLinkStore['audit']>(overrides.audit ?? (async () => undefined)),
   };
 }
@@ -44,12 +44,27 @@ const link = (code: unknown, store = fakeStore(), fetch = vi.fn(async () => json
   );
 
 describe('FIELD_COMPANION_URL', () => {
-  it('is optional, and only an http(s) origin counts', () => {
+  it('is optional, and only an https address counts', () => {
     expect(fieldCompanionUrl({})).toBeNull();
     expect(fieldCompanionUrl({ FIELD_COMPANION_URL: '  ' })).toBeNull();
     expect(fieldCompanionUrl({ FIELD_COMPANION_URL: 'not a url' })).toBeNull();
     expect(fieldCompanionUrl({ FIELD_COMPANION_URL: 'ftp://fc.example.test' })).toBeNull();
     expect(fieldCompanionUrl({ FIELD_COMPANION_URL: 'https://fc.example.test/' })).toBe(BASE);
+  });
+
+  it('refuses plain http, which would send the code and the secret in the clear', () => {
+    expect(fieldCompanionUrl({ FIELD_COMPANION_URL: 'http://fc.example.test' })).toBeNull();
+    expect(fieldCompanionUrl({ FIELD_COMPANION_URL: 'http://fc-server.fly.dev' })).toBeNull();
+    expect(fieldCompanionUrl({ FIELD_COMPANION_URL: 'https://u:p@fc.example.test' })).toBeNull();
+  });
+
+  it('allows http only for a server on this machine', () => {
+    expect(fieldCompanionUrl({ FIELD_COMPANION_URL: 'http://localhost:8080' })).toBe(
+      'http://localhost:8080',
+    );
+    expect(fieldCompanionUrl({ FIELD_COMPANION_URL: 'http://127.0.0.1:8080/' })).toBe(
+      'http://127.0.0.1:8080',
+    );
   });
 });
 
@@ -116,6 +131,8 @@ describe('linking a society', () => {
     const [url, init] = fetch.mock.calls[0]!;
     expect(url).toBe(`${BASE}${FC_LINK_PATH}`);
     expect(init.method).toBe('POST');
+    // A redirect is never followed: it would re-send the code elsewhere.
+    expect(init.redirect).toBe('manual');
     expect(JSON.parse(String(init.body))).toEqual({
       code: 'CP-7KQ2-M9XD',
       communityId: COMMUNITY.id,
@@ -169,12 +186,22 @@ describe('linking a society', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('refuses, spending no code, when the society’s link cannot be read', async () => {
+    const fetch = vi.fn();
+    const store = fakeStore({ liveLink: async () => 'error' as const });
+    expect(await link('CP-7KQ2-M9XD', store, fetch)).toEqual({ ok: false, reason: 'store_error' });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it.each([
     [404, 'not_found'],
-    [409, 'already_linked'],
+    [409, 'linked_in_fc'],
     [429, 'rate_limited'],
     [500, 'unreachable'],
     [400, 'unreachable'],
+    [301, 'unreachable'],
+    [307, 'unreachable'],
+    [308, 'unreachable'],
   ] as const)('maps a %i from Field Companion to %s and stores nothing', async (status, reason) => {
     const store = fakeStore();
     const result = await link(
@@ -187,27 +214,48 @@ describe('linking a society', () => {
     expect(store.audit).not.toHaveBeenCalled();
   });
 
-  it('treats a network failure or a malformed 200 as no answer', async () => {
+  it('treats a failure to connect as no answer', async () => {
     const store = fakeStore();
     const down = vi.fn(async () => {
       throw new TypeError('fetch failed');
     });
     expect(await link('CP-7KQ2-M9XD', store, down)).toEqual({ ok: false, reason: 'unreachable' });
+    expect(store.store).not.toHaveBeenCalled();
+  });
+
+  it('says Field Companion may hold the link when the code went out and no usable answer came back', async () => {
+    const store = fakeStore();
+    const timedOut = vi.fn(async () => {
+      throw new DOMException('The operation timed out.', 'TimeoutError');
+    });
+    expect(await link('CP-7KQ2-M9XD', store, timedOut)).toEqual({
+      ok: false,
+      reason: 'answer_lost',
+    });
     expect(
       await link(
         'CP-7KQ2-M9XD',
         store,
         vi.fn(async () => json({ ...answer, secret: 'short' })),
       ),
-    ).toEqual({ ok: false, reason: 'unreachable' });
+    ).toEqual({ ok: false, reason: 'answer_lost' });
     expect(
       await link(
         'CP-7KQ2-M9XD',
         store,
         vi.fn(async () => new Response('<html>', { status: 200 })),
       ),
-    ).toEqual({ ok: false, reason: 'unreachable' });
+    ).toEqual({ ok: false, reason: 'answer_lost' });
     expect(store.store).not.toHaveBeenCalled();
+  });
+
+  it('tells the committee how to clear a link Field Companion holds and we do not', () => {
+    for (const reason of ['answer_lost', 'linked_in_fc', 'not_saved_kept_there'] as const) {
+      expect(LINK_MESSAGES[reason]).toContain('Field Companion → Settings → Compences');
+      expect(LINK_MESSAGES[reason]).toContain('new code');
+    }
+    // Not "unlink it first": there is nothing here to unlink.
+    expect(LINK_MESSAGES.linked_in_fc).not.toMatch(/Unlink it first/);
   });
 
   it('unlinks Field Companion again, signed, when the link cannot be stored', async () => {
@@ -228,15 +276,30 @@ describe('linking a society', () => {
     expect(store.audit).not.toHaveBeenCalled();
   });
 
+  it('says the link is left in Field Companion when undoing it there fails too', async () => {
+    const store = fakeStore({ store: async () => null });
+    const fetch = vi.fn(async (url: string) =>
+      url.endsWith(FC_LINK_PATH) ? json(answer) : json({ error: 'server_error' }, 500),
+    );
+    expect(await link('CP-7KQ2-M9XD', store, fetch)).toEqual({
+      ok: false,
+      reason: 'not_saved_kept_there',
+    });
+  });
+
   it('has a sentence for every way it can fail', () => {
     for (const reason of [
       'unavailable',
       'invalid_code',
       'already_linked',
+      'store_error',
       'not_found',
       'rate_limited',
       'unreachable',
+      'linked_in_fc',
+      'answer_lost',
       'not_saved',
+      'not_saved_kept_there',
     ] as const) {
       expect(LINK_MESSAGES[reason].length).toBeGreaterThan(10);
     }
@@ -246,17 +309,34 @@ describe('linking a society', () => {
 describe('unlinking a society', () => {
   const live = { id: ROW_ID, fcLinkId: LINK_ID, orgName: 'Arkala Realty' };
 
-  it('tells Field Companion with a body signed by the link’s own secret, then revokes', async () => {
-    const store = fakeStore({ liveLink: async () => live });
-    const fetch = vi.fn(async (_url: string, _init: RequestInit) => json({ unlinked: true }));
+  it('reads the secret, revokes here, then tells Field Companion with a body signed by it', async () => {
+    const order: string[] = [];
+    const store = fakeStore({
+      liveLink: async () => live,
+      secretFor: async () => {
+        order.push('secret');
+        return SECRET;
+      },
+      revoke: async () => {
+        order.push('revoke');
+        return 'revoked';
+      },
+    });
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => {
+      order.push('tell');
+      return json({ unlinked: true });
+    });
     const result = await unlinkSociety(
       { communityId: COMMUNITY.id, actor: { userId: ACTOR.userId } },
       { baseUrl: BASE, store, fetch, now: () => NOW },
     );
 
-    expect(result).toEqual({ unlinked: true, fcTold: true });
+    expect(result).toEqual({ status: 'unlinked', fcTold: true });
+    // The side that guards this society's data never waits on Field Companion.
+    expect(order).toEqual(['secret', 'revoke', 'tell']);
     const [url, init] = fetch.mock.calls[0]!;
     expect(url).toBe(`${BASE}${FC_UNLINK_PATH}`);
+    expect(init.redirect).toBe('manual');
     const headers = new Headers(init.headers);
     expect(headers.get('content-type')).toBe('application/json');
     const read = readFcHeaders(headers, NOW);
@@ -282,13 +362,14 @@ describe('unlinking a society', () => {
       }),
       vi.fn(async () => json({ error: 'unauthorized' }, 401)),
       vi.fn(async () => json({}, 200)),
+      vi.fn(async () => new Response(null, { status: 308, headers: { location: 'https://x' } })),
     ]) {
       const store = fakeStore({ liveLink: async () => live });
       const result = await unlinkSociety(
         { communityId: COMMUNITY.id, actor: { userId: ACTOR.userId } },
         { baseUrl: BASE, store, fetch },
       );
-      expect(result).toEqual({ unlinked: true, fcTold: false });
+      expect(result).toEqual({ status: 'unlinked', fcTold: false });
       expect(store.revoke).toHaveBeenCalledWith(LINK_ID);
       expect(store.audit.mock.calls[0]![0].metadata.fc_told).toBe(false);
     }
@@ -301,7 +382,7 @@ describe('unlinking a society', () => {
       { communityId: COMMUNITY.id, actor: { userId: ACTOR.userId } },
       { baseUrl: null, store, fetch },
     );
-    expect(result).toEqual({ unlinked: true, fcTold: false });
+    expect(result).toEqual({ status: 'unlinked', fcTold: false });
     expect(fetch).not.toHaveBeenCalled();
     expect(store.revoke).toHaveBeenCalled();
   });
@@ -313,10 +394,27 @@ describe('unlinking a society', () => {
       { communityId: COMMUNITY.id, actor: { userId: ACTOR.userId } },
       { baseUrl: BASE, store, fetch },
     );
-    expect(result).toEqual({ unlinked: false, fcTold: false });
+    expect(result).toEqual({ status: 'not_linked' });
     expect(fetch).not.toHaveBeenCalled();
     expect(store.revoke).not.toHaveBeenCalled();
     expect(store.audit).not.toHaveBeenCalled();
+  });
+
+  it('reports an error, not "not linked", when the link cannot be read or ended', async () => {
+    for (const store of [
+      fakeStore({ liveLink: async () => 'error' as const }),
+      fakeStore({ liveLink: async () => live, revoke: async () => 'error' as const }),
+    ]) {
+      const fetch = vi.fn();
+      const result = await unlinkSociety(
+        { communityId: COMMUNITY.id, actor: { userId: ACTOR.userId } },
+        { baseUrl: BASE, store, fetch },
+      );
+      expect(result).toEqual({ status: 'error' });
+      // Field Companion is not told about an unlink that did not happen here.
+      expect(fetch).not.toHaveBeenCalled();
+      expect(store.audit).not.toHaveBeenCalled();
+    }
   });
 
   it('tellFcUnlinked never throws', async () => {

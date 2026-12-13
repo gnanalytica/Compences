@@ -77,12 +77,23 @@ describe('every /api/fc route refuses what is not signed by a live link', () => 
       call('identify', { phone: PHONE }, fakeDb(), { now: NOW + 301_000 }),
       call('identify', { phone: PHONE }, fakeDb(), { raw: '{"phone":"+15555550102"}' }),
       call('identify', { phone: PHONE }, fakeDb({}, { data: [] })),
-      call('identify', { phone: PHONE }, fakeDb({}, { data: null, error: { code: '08006' } })),
-      call('identify', { phone: PHONE }, fakeDb({}, 'throw')),
     ]);
     for (const response of failures) {
       expect(response.status).toBe(401);
       expect(await response.json()).toEqual({ error: 'unauthorized' });
+    }
+  });
+
+  it('answers 503, not 401, when the link could not be looked up at all', async () => {
+    // A 401 would tell a resident they are not allowed; Field Companion
+    // retries a 5xx. The answer says nothing about whether the link exists.
+    const failures = await Promise.all([
+      call('act', { phone: PHONE }, fakeDb({}, { data: null, error: { code: '08006' } })),
+      call('identify', { phone: PHONE }, fakeDb({}, 'throw')),
+    ]);
+    for (const response of failures) {
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ error: 'server_error' });
     }
   });
 
@@ -191,6 +202,27 @@ describe('member routes', () => {
     expect(json.events[0].url).toBe(`${ORIGIN}/app/green-valley/events/holi`);
     expect(Number.isInteger(json.events[0].raisedPaise)).toBe(true);
     expect(Object.keys(json).sort()).toEqual(Object.keys(overview).sort());
+  });
+
+  it('takes an event key as long as Field Companion’s society_event does', async () => {
+    const db = fakeDb({ fc_event: { error: { code: 'P0002', message: 'not_found' } } });
+    const key = 'k'.repeat(200);
+    const response = await call('event', { ...member, eventId: key }, db);
+    // Not 422: a long key is simply not an event, and Field Companion then
+    // looks the event up by name.
+    expect(response.status).toBe(404);
+    expect(db.rpc).toHaveBeenLastCalledWith('fc_event', expect.objectContaining({ p_event: key }));
+  });
+
+  it('takes a market category as long as Field Companion’s society_market does', async () => {
+    const db = fakeDb({ fc_market: { data: { listings: [] } } });
+    const category = 'home cleaning and pest control services for flats'.padEnd(60, '.');
+    const response = await call('market', { ...member, query: 'x'.repeat(100), category }, db);
+    expect(response.status).toBe(200);
+    expect(db.rpc).toHaveBeenLastCalledWith(
+      'fc_market',
+      expect.objectContaining({ p_category: category, p_query: 'x'.repeat(100) }),
+    );
   });
 
   it('opens an event by id or slug and says 404 when there is none', async () => {
@@ -332,6 +364,26 @@ describe('unlink', () => {
     const response = await call('unlink', {}, db);
     expect(await response.json()).toEqual({ unlinked: true });
     expect(db.rpc).toHaveBeenLastCalledWith('fc_unlink', { p_fc_link: LINK });
+  });
+
+  it('refuses a replayed /identify request, validly signed, without ending the link', async () => {
+    // The signature covers the timestamp and body, not the path, so a captured
+    // signed request could be re-sent here. Field Companion only ever signs {}.
+    const db = fakeDb({ fc_unlink: { data: true } });
+    const response = await call('unlink', { phone: PHONE }, db);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error: 'invalid' });
+    expect(db.rpc).not.toHaveBeenCalledWith('fc_unlink', expect.anything());
+  });
+
+  it('refuses any other body too', async () => {
+    for (const body of [{ ...member, requestId: 'x', action: 'suggest' }, { unlink: true }]) {
+      const db = fakeDb({ fc_unlink: { data: true } });
+      const response = await call('unlink', body, db);
+      expect(response.status).toBe(422);
+      expect(await response.json()).toEqual({ error: 'invalid' });
+      expect(db.rpc).not.toHaveBeenCalledWith('fc_unlink', expect.anything());
+    }
   });
 });
 

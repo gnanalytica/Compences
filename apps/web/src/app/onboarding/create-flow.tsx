@@ -6,16 +6,19 @@ import { Building2, Sparkles } from 'lucide-react';
 import { isFlatLabel, societySlug, splitFlat } from '@compences/core';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Card, CardBody } from '@/components/ui/card';
-import { Field, Input } from '@/components/ui/field';
+import { Field, Input, Select } from '@/components/ui/field';
+import type { ActionState } from '@/lib/action-state';
 import {
   checkHandoverCode,
   createSociety,
+  retryHandoverCommit,
   type CreateSocietyState,
   type HandoverState,
 } from './actions';
 
 const initial: CreateSocietyState = {};
 const initialHandover: HandoverState = {};
+const initialRetry: ActionState = {};
 
 /** A handover the founder has looked at and chosen to use. */
 type ChosenHandover = { code: string; preview: NonNullable<HandoverState['preview']> };
@@ -65,7 +68,8 @@ export function CreateFlow({
   const read = flat.trim() && isFlatLabel(flat) ? splitFlat(flat) : null;
 
   // The society exists; only the handover's last step did not happen. Say
-  // what, and let the founder carry on.
+  // what, offer to send the commit again when that could help, and let the
+  // founder carry on.
   if (state.created) {
     return (
       <Card>
@@ -73,7 +77,14 @@ export function CreateFlow({
           <p role="status" className="text-ink text-sm">
             {state.created.note}
           </p>
-          <ButtonLink href={`/app/${state.created.slug}`} className="w-full">
+          {state.created.retry && handover ? (
+            <FinishHandover slug={state.created.slug} code={handover.code} />
+          ) : null}
+          <ButtonLink
+            href={`/app/${state.created.slug}`}
+            variant={state.created.retry && handover ? 'secondary' : undefined}
+            className="w-full"
+          >
             Go to your society
           </ButtonLink>
         </CardBody>
@@ -168,36 +179,45 @@ export function CreateFlow({
           {/* Every resident is asked which flat they live in. The founder
               never was, and ended up the one member of a society who lived
               nowhere — which is why their own payments showed up in the ledger
-              with no flat beside them. */}
-          <Field
-            label="Your flat"
-            htmlFor="cs-flat"
-            error={state.fieldErrors?.flat}
-            hint={
-              read ? (
-                read.block ? (
-                  <>
-                    Tower {read.block}, flat {read.number}
-                  </>
+              with no flat beside them. With a handover, the founder picks
+              theirs from the builder's flats, so a typed label can never
+              become a second flat beside the builder's. */}
+          {handover ? (
+            <HandoverFlatPicker
+              options={handover.preview.flatOptions}
+              error={state.fieldErrors?.handover_flat}
+            />
+          ) : (
+            <Field
+              label="Your flat"
+              htmlFor="cs-flat"
+              error={state.fieldErrors?.flat}
+              hint={
+                read ? (
+                  read.block ? (
+                    <>
+                      Tower {read.block}, flat {read.number}
+                    </>
+                  ) : (
+                    <>Flat {read.number}, no tower</>
+                  )
                 ) : (
-                  <>Flat {read.number}, no tower</>
+                  'As written on your door. Leave blank if you don’t live in the society.'
                 )
-              ) : (
-                'As written on your door. Leave blank if you don’t live in the society.'
-              )
-            }
-          >
-            {(control) => (
-              <Input
-                {...control}
-                name="flat"
-                value={flat}
-                onChange={(event) => setFlat(event.target.value)}
-                placeholder="A 703"
-                maxLength={24}
-              />
-            )}
-          </Field>
+              }
+            >
+              {(control) => (
+                <Input
+                  {...control}
+                  name="flat"
+                  value={flat}
+                  onChange={(event) => setFlat(event.target.value)}
+                  placeholder="A 703"
+                  maxLength={24}
+                />
+              )}
+            </Field>
+          )}
 
           <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
             <Field
@@ -340,7 +360,18 @@ function HandoverStep({
           {preview.skipped ? (
             <p className="text-ink-muted mt-1 text-xs">
               {preview.skipped} {preview.skipped === 1 ? 'entry' : 'entries'} in the builder’s list
-              could not be read as a flat and will be left out.
+              could not be read as a flat, or repeated one, and will be left out.
+            </p>
+          ) : null}
+          {preview.tooLong.count ? (
+            <p className="text-ink-muted mt-1 text-xs">
+              {preview.tooLong.count} {preview.tooLong.count === 1 ? 'flat has' : 'flats have'} a
+              tower or flat number longer than 20 characters and will be left out
+              {preview.tooLong.examples.length
+                ? ` (for example ${preview.tooLong.examples.join(', ')})`
+                : ''}
+              . Add {preview.tooLong.count === 1 ? 'it' : 'them'} with a shorter name in Society
+              settings → Flats.
             </p>
           ) : null}
           <div className="mt-3 flex flex-wrap gap-2">
@@ -358,5 +389,85 @@ function HandoverStep({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * With a handover, the founder's own flat is one of the builder's: picked
+ * from the list the preview showed, grouped by tower. None is a real answer
+ * too (a founder who runs the society without living in it).
+ */
+function HandoverFlatPicker({
+  options,
+  error,
+}: {
+  options: NonNullable<HandoverState['preview']>['flatOptions'];
+  error?: string;
+}) {
+  const towers = [...new Set(options.map((option) => option.tower ?? ''))];
+  return (
+    <Field
+      label="Your flat"
+      htmlFor="cs-handover-flat"
+      error={error}
+      hint="From your builder’s list. Choose none if you don’t live in the society."
+    >
+      {(control) => (
+        <Select {...control} name="handover_flat" defaultValue="">
+          <option value="">I don’t live in the society</option>
+          {towers.map((tower) =>
+            tower ? (
+              <optgroup key={tower} label={`Tower ${tower}`}>
+                {options
+                  .filter((option) => option.tower === tower)
+                  .map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+              </optgroup>
+            ) : (
+              options
+                .filter((option) => !option.tower)
+                .map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))
+            ),
+          )}
+        </Select>
+      )}
+    </Field>
+  );
+}
+
+function RetrySubmit() {
+  const { pending } = useFormStatus();
+  return (
+    <Button type="submit" className="w-full" disabled={pending}>
+      {pending ? 'Trying again…' : 'Finish the handover'}
+    </Button>
+  );
+}
+
+/**
+ * Sends the handover's commit again. The code is the one the founder entered
+ * a moment ago, still in this page; the society is the one in the URL, which
+ * the server checks the founder is on the committee of.
+ */
+function FinishHandover({ slug, code }: { slug: string; code: string }) {
+  const [state, action] = useActionState(retryHandoverCommit, initialRetry);
+  return (
+    <form action={action} className="space-y-2">
+      <input type="hidden" name="slug" value={slug} />
+      <input type="hidden" name="handover_code" value={code} />
+      <RetrySubmit />
+      {state.error ? (
+        <p role="alert" className="text-danger text-sm">
+          {state.error}
+        </p>
+      ) : null}
+    </form>
   );
 }

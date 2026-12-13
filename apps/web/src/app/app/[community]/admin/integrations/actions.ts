@@ -55,7 +55,10 @@ export async function unlinkFieldCompanion(
   );
 
   revalidatePath(`/app/${slug}/admin/integrations`);
-  if (!result.unlinked) return { error: 'This society is not linked to Field Companion.' };
+  if (result.status === 'error') return { error: 'Could not unlink, please try again.' };
+  if (result.status === 'not_linked') {
+    return { error: 'This society is not linked to Field Companion.' };
+  }
   return result.fcTold
     ? { ...EMPTY_STATE, success: 'Unlinked. Field Companion no longer reaches this society.' }
     : {

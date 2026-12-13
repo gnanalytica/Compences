@@ -152,7 +152,11 @@ check "a stale timestamp is 401" 401 \
   "$(status -X POST -H 'Content-Type: application/json' -H "x-cp-link: $FC_LINK" \
       -H 'x-cp-timestamp: 1000000000' -H "x-cp-signature: $FC_SIG" \
       -d '{"phone":"+15555550101"}' "$FC")"
-check "a bad signature is 401" 401 \
+# A fresh, well-formed call gets as far as looking its link up. There is no
+# database behind this run, so the lookup fails, and that is a 503 (Field
+# Companion retries it), never a 401 that would tell a resident they are not
+# allowed. With a database, an unknown link is 401.
+check "a call whose link cannot be looked up is 503" 503 \
   "$(status --max-time 20 -X POST -H 'Content-Type: application/json' -H "x-cp-link: $FC_LINK" \
       -H "x-cp-timestamp: $(date +%s)" -H "x-cp-signature: $FC_SIG" \
       -d '{"phone":"+15555550101"}' "$FC")"

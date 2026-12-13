@@ -69,12 +69,14 @@ export const fcRoutes = {
   event: (context: FcContext) =>
     fcCall(context.db, 'fc_event', {
       ...actorArgs(context),
-      p_event: text(context.body, 'eventId', 120),
+      // Field Companion's society_event takes up to 200 characters.
+      p_event: text(context.body, 'eventId', 200),
     }),
 
   market: (context: FcContext) => {
+    // At least as much as Field Companion's society_market takes (100 and 60).
     const query = optionalText(context.body, 'query', 100);
-    const category = optionalText(context.body, 'category', 40);
+    const category = optionalText(context.body, 'category', 100);
     return fcCall(context.db, 'fc_market', {
       ...actorArgs(context),
       ...(query ? { p_query: query } : {}),
@@ -117,7 +119,13 @@ export const fcRoutes = {
     }
   },
 
-  unlink: async ({ db, link }: FcContext) => {
+  /**
+   * Field Companion only ever signs `{}` for this. Anything else is some
+   * other signed request replayed here (the signature does not cover the
+   * path), and is refused before the link is touched.
+   */
+  unlink: async ({ db, link, body }: FcContext) => {
+    if (Object.keys(body).length !== 0) throw new FcError(422, 'invalid');
     await fcCall(db, 'fc_unlink', { p_fc_link: link.linkId });
     return { unlinked: true };
   },

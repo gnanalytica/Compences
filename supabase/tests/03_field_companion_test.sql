@@ -529,8 +529,8 @@ select test.raises(
   $q$select public.fc_act('f2000000-0000-4000-8000-000000000001',
        'f3000000-0000-4000-8000-000000000002', '+15555550102',
        'fb000000-0000-4000-8000-000000000042', 'file_expense',
-       '{"eventId":"fc-holi","name":"Colours","amountPaise":1000000001}')$q$,
-  'and so is one over a crore');
+       '{"eventId":"fc-holi","name":"Colours","amountPaise":1000000000}')$q$,
+  'and so is one of a crore');
 select public.fc_act('f2000000-0000-4000-8000-000000000001',
        'f3000000-0000-4000-8000-000000000002', '+15555550102',
        'fb000000-0000-4000-8000-000000000043', 'file_expense',
@@ -673,4 +673,151 @@ select test.raises(
   $q$insert into public.audit_logs (community_id, action) values
        ('f2000000-0000-4000-8000-000000000001', 'fc_link.linked')$q$,
   'nor can a member write an audit row of their own');
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- Every answer fits Field Companion's checks
+-- ---------------------------------------------------------------------------
+-- Field Companion counts a string's length in UTF-16 units, as JavaScript
+-- does, and turns down a whole answer when one string or list is over its
+-- limit. So every text is cut by units, and every list stops in time.
+create or replace function test.u16(p text)
+returns integer
+language sql
+immutable
+as $$
+  select length(p) + length(regexp_replace(p, '[^\U00010000-\U0010FFFF]', '', 'g'));
+$$;
+
+select test.eq(app.fc_clip('Holi in the park', 300), 'Holi in the park',
+  'text that fits is left alone');
+select test.eq(app.fc_clip(null, 300), null::text, 'and nothing stays nothing');
+select test.eq(test.u16(app.fc_clip(repeat('🪔', 600), 500)), 499,
+  'six hundred lamps fit in 500 units, with the ellipsis');
+select test.ok(app.fc_clip(repeat('🪔', 600), 500) like '%…',
+  'and a cut text says it was cut');
+select test.ok(test.u16(app.fc_clip(repeat('a', 498) || '🪔🪔', 500)) <= 500,
+  'one emoji near the end cannot push a text over');
+select test.eq(test.u16(app.fc_clip(repeat('x', 1500), 1000)), 1000, 'nor can plain length');
+
+insert into public.announcements (community_id, title, body, audience) values
+  ('f2000000-0000-4000-8000-000000000001', 'Diwali 🪔 ' || repeat('lights ', 60),
+   repeat('🪔', 600), 'all');
+insert into public.event_activities (event_id, community_id, name)
+select 'f5000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000001',
+       'Stall ' || g
+  from generate_series(1, 55) g;
+insert into public.volunteer_roles (event_id, community_id, name, target_count)
+select 'f5000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000001',
+       'Helper ' || g, 1
+  from generate_series(1, 55) g;
+-- Sixty tasks for Rhea on Holi, and one on the draft the residents cannot see.
+insert into public.event_tasks (event_id, community_id, name, assignee_id)
+select 'f5000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000001',
+       'Chore ' || g, 'f3000000-0000-4000-8000-000000000001'
+  from generate_series(1, 60) g;
+insert into public.event_tasks (id, event_id, community_id, name, assignee_id) values
+  ('f8000000-0000-4000-8000-000000000009', 'f5000000-0000-4000-8000-000000000002',
+   'f2000000-0000-4000-8000-000000000001', 'Book the surprise band',
+   'f3000000-0000-4000-8000-000000000001');
+update public.events set description = repeat('🎉', 1200)
+ where id = 'f5000000-0000-4000-8000-000000000001';
+-- Tina asks to move, with the longest note the app takes.
+insert into public.unit_change_requests (community_id, membership_id, unit_id, note) values
+  ('f2000000-0000-4000-8000-000000000001', 'f3000000-0000-4000-8000-000000000008',
+   'f4000000-0000-4000-8000-000000000001', repeat('n', 300));
+
+set role service_role;
+select public.fc_overview('f2000000-0000-4000-8000-000000000001',
+    'f3000000-0000-4000-8000-000000000001', '+15555550101') as fit_overview \gset
+select test.ok(
+  (select bool_and(test.u16(n ->> 'body') <= 500 and test.u16(n ->> 'title') <= 300)
+     from jsonb_array_elements(:'fit_overview'::jsonb -> 'notices') n),
+  'every notice fits, however many emoji it has');
+select public.fc_event('f2000000-0000-4000-8000-000000000001',
+    'f3000000-0000-4000-8000-000000000001', '+15555550101', 'fc-holi') as fit_event \gset
+select test.ok(test.u16(:'fit_event'::jsonb -> 'event' ->> 'description') <= 1000,
+  'so does an event''s description');
+select test.eq(jsonb_array_length(:'fit_event'::jsonb -> 'activities'), 50,
+  'an event lists at most 50 activities');
+select test.eq(jsonb_array_length(:'fit_event'::jsonb -> 'volunteerRoles'), 50,
+  'and at most 50 volunteer roles');
+select test.eq(jsonb_array_length(:'fit_event'::jsonb -> 'tasks' -> 'mine'), 50,
+  'and at most 50 of the asker''s tasks');
+select test.eq((:'fit_event'::jsonb -> 'tasks' ->> 'total')::int,
+  (select count(*)::int from public.event_tasks
+    where event_id = 'f5000000-0000-4000-8000-000000000001'),
+  'while the task counts still count them all');
+select public.fc_mine('f2000000-0000-4000-8000-000000000001',
+    'f3000000-0000-4000-8000-000000000001', '+15555550101') as fit_mine \gset
+select test.eq(jsonb_array_length(:'fit_mine'::jsonb -> 'tasks'), 50,
+  'mine lists at most 50 tasks');
+select test.eq(jsonb_typeof(:'fit_mine'::jsonb -> 'contributions' -> 0 -> 'receiptNo'), 'string',
+  'a receipt number is a string, as Field Companion reads it');
+select test.eq(
+  (select count(*)::int
+     from public.event_tasks t
+    where t.assignee_id = 'f3000000-0000-4000-8000-000000000001'
+      and t.name = 'Book the surprise band'), 1,
+  'Rhea is assigned a task on the draft');
+select test.eq(
+  (select count(*)::int
+     from jsonb_array_elements(public.fc_mine('f2000000-0000-4000-8000-000000000001',
+            'f3000000-0000-4000-8000-000000000001', '+15555550101') -> 'tasks') t
+    where t ->> 'title' = 'Book the surprise band'), 0,
+  'but is not told about it from chat while the event is still being drawn up');
+select test.raises(
+  $q$select public.fc_act('f2000000-0000-4000-8000-000000000001',
+       'f3000000-0000-4000-8000-000000000001', '+15555550101',
+       'fb000000-0000-4000-8000-000000000090', 'update_task',
+       '{"taskId":"f8000000-0000-4000-8000-000000000009","status":"done"}')$q$,
+  'nor can they change it from chat');
+select test.eq(
+  public.fc_act('f2000000-0000-4000-8000-000000000001', :'cora', '+15555550103',
+       'fb000000-0000-4000-8000-000000000091', 'update_task',
+       '{"taskId":"f8000000-0000-4000-8000-000000000009","status":"in_progress"}')
+       -> 'result' ->> 'status',
+  'in_progress', 'the committee can');
+select test.ok(
+  (select bool_and(test.u16(i ->> 'title') <= 300 and test.u16(coalesce(i ->> 'subtitle', '')) <= 300)
+     from jsonb_array_elements(public.fc_todo('f2000000-0000-4000-8000-000000000001', :'cora',
+            '+15555550103') -> 'items') i),
+  'a to-do item fits, even with the longest note a move request takes');
+select test.ok(
+  (select bool_or(i ->> 'kind' = 'flat_change')
+     from jsonb_array_elements(public.fc_todo('f2000000-0000-4000-8000-000000000001', :'cora',
+            '+15555550103') -> 'items') i),
+  'and that move request is still in the queue');
+
+-- A bill from chat is at most ₹10,00,000: 10,00,00,000 paise in the
+-- contract's grouping, 100,000,000 written plainly.
+select test.raises(
+  $q$select public.fc_act('f2000000-0000-4000-8000-000000000001',
+       'f3000000-0000-4000-8000-000000000002', '+15555550102',
+       'fb000000-0000-4000-8000-000000000092', 'file_expense',
+       '{"eventId":"fc-holi","name":"Stage","amountPaise":100000001}')$q$,
+  'a bill over ₹10 lakh is refused');
+select test.ok(
+  public.fc_act('f2000000-0000-4000-8000-000000000001',
+       'f3000000-0000-4000-8000-000000000002', '+15555550102',
+       'fb000000-0000-4000-8000-000000000093', 'file_expense',
+       '{"eventId":"fc-holi","name":"Stage","amountPaise":100000000}') -> 'result' ? 'id',
+  'one of exactly ₹10 lakh is filed');
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- Asking about a builder's handover code
+-- ---------------------------------------------------------------------------
+select test.act_as('f1000000-0000-4000-8000-000000000001');
+select test.eq(
+  (select count(*)::int from generate_series(1, 10) g where public.note_handover_attempt()),
+  10, 'a founder may ask about a handover code ten times a minute');
+select test.eq(public.note_handover_attempt(), false, 'and is told to wait after that');
+select test.raises('select 1 from public.handover_attempts',
+  'nobody reads the count but the server');
+select test.act_as('f1000000-0000-4000-8000-000000000002');
+select test.eq(public.note_handover_attempt(), true, 'each person has their own ten');
+select test.act_anon();
+select test.raises($q$select public.note_handover_attempt()$q$,
+  'and somebody signed out has none');
 reset role;
