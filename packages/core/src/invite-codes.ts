@@ -1,6 +1,6 @@
 /**
- * Invite-code helpers shared by the web app, the mobile app and the WhatsApp
- * bot, so all three treat a typed-in code exactly the way the database does.
+ * Invite-code helpers shared by the web app and the mobile app, so both treat
+ * a typed-in code exactly the way the database does.
  */
 
 /** Matches app.random_code(): no 0/O, 1/I/L or U/V lookalikes. */

@@ -5,8 +5,8 @@
 # This is deliberately about wiring, not data: it runs against placeholder
 # Supabase credentials, so it asserts the things that must hold regardless —
 # health is up, the API rejects anonymous callers, the MCP endpoint speaks
-# JSON-RPC and refuses unauthenticated calls, and the WhatsApp webhook rejects
-# an unsigned body.
+# JSON-RPC and refuses unauthenticated calls, and push dispatch refuses a caller
+# without its secret.
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
@@ -109,6 +109,11 @@ echo "▸ routes that no longer exist are gone, not quietly serving"
 for path in /api/v1/requests /api/v1/visitors /api/v1/invoices /api/v1/amenities; do
   check "GET $path is 404" 404 "$(status "$BASE$path")"
 done
+# The WhatsApp bot was removed on 13 December 2026 (1214.0100); its webhook
+# must not answer, signed or not.
+check "POST /api/webhooks/whatsapp is 404" 404 \
+  "$(status -X POST -H 'Content-Type: application/json' -d '{"object":"x"}' "$BASE/api/webhooks/whatsapp")"
+check "GET /api/webhooks/whatsapp is 404" 404 "$(status "$BASE/api/webhooks/whatsapp")"
 
 echo "▸ MCP"
 check "GET /api/mcp is 405 (POST-only transport)" 405 "$(status "$BASE/api/mcp")"
@@ -118,18 +123,6 @@ check "unauthenticated initialize is 401" 401 \
 contains "MCP errors are JSON-RPC shaped" '"jsonrpc":"2.0"' \
   "$(curl -s -X POST -H 'Content-Type: application/json' \
       -d '{"jsonrpc":"2.0","id":1,"method":"initialize"}' "$BASE/api/mcp")"
-
-echo "▸ WhatsApp webhook"
-# Unconfigured in this environment, so 503 is correct; with credentials set it
-# must be 403 for an unsigned body. Either proves it never accepts one.
-WA_POST=$(status -X POST -H 'Content-Type: application/json' -d '{"object":"x"}' "$BASE/api/webhooks/whatsapp")
-if [ "$WA_POST" = "503" ] || [ "$WA_POST" = "403" ]; then
-  printf '  \033[32m✓\033[0m unsigned webhook body is never accepted (%s)\n' "$WA_POST"
-  pass=$((pass + 1))
-else
-  printf '  \033[31m✗\033[0m unsigned webhook body returned %s\n' "$WA_POST"
-  fail=$((fail + 1))
-fi
 
 echo "▸ Push dispatch"
 # Same rule: 503 without a configured secret, 401 with one but a missing or
@@ -142,6 +135,33 @@ else
   printf '  \033[31m✗\033[0m push dispatch without the secret returned %s\n' "$PUSH_POST"
   fail=$((fail + 1))
 fi
+
+echo "▸ Field Companion"
+# Every /api/fc route is signed with a society's link secret. Whatever is
+# wrong — no headers, a stale timestamp, a signature nobody made — the answer
+# is the same 401, and none of it may redirect to /login.
+FC="$BASE/api/fc/identify"
+FC_LINK=00000000-0000-4000-8000-000000000000
+FC_SIG="sha256=$(printf '0%.0s' $(seq 1 64))"
+check "GET /api/fc/identify is 405 (POST only)" 405 "$(status "$FC")"
+check "an unsigned call is 401" 401 \
+  "$(status -X POST -H 'Content-Type: application/json' -d '{"phone":"+15555550101"}' "$FC")"
+contains "and says only that it is unauthorized" '{"error":"unauthorized"}' \
+  "$(curl -s -X POST -H 'Content-Type: application/json' -d '{"phone":"+15555550101"}' "$FC")"
+check "a stale timestamp is 401" 401 \
+  "$(status -X POST -H 'Content-Type: application/json' -H "x-cp-link: $FC_LINK" \
+      -H 'x-cp-timestamp: 1000000000' -H "x-cp-signature: $FC_SIG" \
+      -d '{"phone":"+15555550101"}' "$FC")"
+# A fresh, well-formed call gets as far as looking its link up. There is no
+# database behind this run, so the lookup fails, and that is a 503 (Field
+# Companion retries it), never a 401 that would tell a resident they are not
+# allowed. With a database, an unknown link is 401.
+check "a call whose link cannot be looked up is 503" 503 \
+  "$(status --max-time 20 -X POST -H 'Content-Type: application/json' -H "x-cp-link: $FC_LINK" \
+      -H "x-cp-timestamp: $(date +%s)" -H "x-cp-signature: $FC_SIG" \
+      -d '{"phone":"+15555550101"}' "$FC")"
+check "and so is an unsigned unlink" 401 \
+  "$(status -X POST -H 'Content-Type: application/json' -d '{}' "$BASE/api/fc/unlink")"
 
 echo "▸ Android App Links"
 check "GET /.well-known/assetlinks.json is 200" 200 "$(status "$BASE/.well-known/assetlinks.json")"

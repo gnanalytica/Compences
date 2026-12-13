@@ -2,7 +2,8 @@ import { useEffect } from 'react';
 import * as Notifications from 'expo-notifications';
 import { router, type Href } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { notificationAppRoute, type NotificationData } from '@compences/core';
+import { notificationAppRoute, parseBuild, type NotificationData } from '@compences/core';
+import { nativeBuild, openStore } from './app-release';
 import { useAuth } from './auth';
 import { supabase } from './supabase';
 import { TODO_KEY } from './todo';
@@ -49,6 +50,9 @@ export function useNotifications() {
       const { data } = await supabase
         .from('notifications')
         .select('id, community_id, kind, title, body, data, read_at, created_at')
+        // "Compences has an update" is for the lock screen; once here, the app
+        // is either updated or shows its own card on Home.
+        .neq('kind', 'app_update')
         .order('created_at', { ascending: false })
         .limit(100);
       return (data ?? []) as NotificationRow[];
@@ -122,6 +126,17 @@ export function usePushTapHandler(ready: boolean) {
       const data = (response.notification.request.content.data ?? {}) as NotificationData & {
         notification_id?: string;
       };
+      // "Compences has an update": straight to the store while this copy is
+      // still older than the build the push names. Once updated, the old push
+      // opens the Update screen, which says this copy is the newest.
+      if (data.screen === 'app_update') {
+        const target = parseBuild(data.build == null ? null : String(data.build));
+        if (target !== null && nativeBuild !== null && nativeBuild < target) {
+          void Notifications.clearLastNotificationResponseAsync();
+          void openStore();
+          return;
+        }
+      }
       void open(typeof data.notification_id === 'string' ? data.notification_id : null, data);
       void Notifications.clearLastNotificationResponseAsync();
     };

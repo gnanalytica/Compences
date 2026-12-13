@@ -111,9 +111,9 @@ Three things about the drawing that took a render each to find:
   rail spent its first render hidden behind a tab bar. `CAPTION_TOP` and
   `RAIL_TOP` are fixed numbers with the deepest zoom already allowed for.
 
-A WhatsApp scene used to sit in all of these. It came out because the bot is
-still in beta, and a demo that shows a beta surface beside shipped ones is
-making a promise on its behalf. The test above also fails if it comes back.
+A WhatsApp scene used to sit in all of these. It came out because the bot was
+never shipped (it was removed on 13 December 2026), and a demo that shows it
+beside shipped surfaces would be making a promise on its behalf. The test above also fails if it comes back.
 
 `capture/record-phone.mjs` is still there and still runs: the landscape filmed
 cuts use its footage for the one scene that shows the app on a phone.
@@ -247,17 +247,14 @@ beside it, which is.
   across the shot.
 - **The society** is `capture/harness/society/demo-data.ts`. One file, so the
   total on Home is the total on Money, the event the ledger credits is the event
-  the Events page lists, and the figures the WhatsApp bot quotes are the ones on
-  the screen before it.
-- **The two drawn scenes** are `src/surfaces.tsx`. Compences has four surfaces
-  and a screen recorder can only point at two: filming WhatsApp would mean
-  photographing somebody else's app, and an MCP server has no pixels at all. So
-  those are animated, in the app's palette, from the app's own source — every
-  command from `packages/core/src/whatsapp/commands.ts`, every tool name and
-  scope from `apps/web/src/lib/api/mcp-tools.ts`.
+  the Events page lists.
+- **The drawn scene** is `src/surfaces.tsx`. A screen recorder can point at the
+  web and mobile apps, but an MCP server has no pixels at all. So that one is
+  animated, in the app's palette, from the app's own source — every tool name
+  and scope from `apps/web/src/lib/api/mcp-tools.ts`.
 
   A drawing can claim anything, so `apps/web/test/demo-video-claims.test.ts`
-  checks both against those files. The first draft of the MCP scene invented
+  checks it against that file. The first draft of the MCP scene invented
   four scope names that read perfectly and matched nothing.
 
 - **The music** is `score/compose.mjs`, written rather than licensed — every

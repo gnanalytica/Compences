@@ -11,6 +11,7 @@ import {
 } from '@compences/core';
 import { requireCapability } from '@/lib/auth';
 import { getSupabase } from '@/lib/supabase/server';
+import { insertMissingFlats } from '@/lib/units';
 import { EMPTY_STATE, fieldErrors, friendlyDbError, type ActionState } from '@/lib/action-state';
 
 /**
@@ -18,31 +19,9 @@ import { EMPTY_STATE, fieldErrors, friendlyDbError, type ActionState } from '@/l
  * they join, so a wrong or missing flat is felt by every new resident.
  */
 
-const labelKey = (block: string | null, number: string) =>
-  `${(block ?? '').trim().toUpperCase()}|${number.trim().toUpperCase()}`;
-
 /** Inserts the flats that do not exist yet; re-running the same list is harmless. */
 async function insertMissing(communityId: string, rows: FlatRow[]) {
-  const supabase = await getSupabase();
-  const { data: existing, error: readError } = await supabase
-    .from('units')
-    .select('block, number')
-    .eq('community_id', communityId)
-    .limit(10000);
-  if (readError) return { error: friendlyDbError(readError) };
-
-  const have = new Set((existing ?? []).map((unit) => labelKey(unit.block, unit.number)));
-  const fresh = rows.filter((row) => !have.has(labelKey(row.block, row.number)));
-
-  for (let start = 0; start < fresh.length; start += 500) {
-    const { error } = await supabase
-      .from('units')
-      .insert(
-        fresh.slice(start, start + 500).map((row) => ({ ...row, community_id: communityId })),
-      );
-    if (error) return { error: friendlyDbError(error) };
-  }
-  return { added: fresh.length, skipped: rows.length - fresh.length };
+  return insertMissingFlats(await getSupabase(), communityId, rows);
 }
 
 function summary(added: number, skipped: number) {

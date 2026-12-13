@@ -43,10 +43,10 @@ export default function PrivacyPage() {
             collect, why, who can see it, and the choices you have.
           </p>
           <p>
-            It applies to the {LEGAL.product} website, the Android and iOS apps, the WhatsApp bot
-            and the {LEGAL.product} API. It is written with India’s Digital Personal Data Protection
-            Act, 2023 (the <Strong>DPDP Act</Strong>) in mind. Using {LEGAL.product} is also subject
-            to our{' '}
+            It applies to the {LEGAL.product} website, the Android and iOS apps and the{' '}
+            {LEGAL.product} API. It is written with India’s Digital Personal Data Protection Act,
+            2023 (the <Strong>DPDP Act</Strong>) in mind. Using {LEGAL.product} is also subject to
+            our{' '}
             <Link href="/terms" className="text-accent underline underline-offset-4">
               Terms &amp; Conditions
             </Link>
@@ -103,11 +103,15 @@ export default function PrivacyPage() {
           something, selling one item, looking for something or opening a shop; its title,
           description, price, category, up to five photos, the flat it is from, the phone number you
           give for it, and when you marked it sold or found — and the ratings and reviews you leave
-          on other members’ listings. If you report a listing, a review or a comment, we keep the
-          report: what it was about, the reason you picked and anything you added. If you block
-          another member, we keep who you blocked. When you sign up for an activity, organisers may
-          ask for details such as the type of performance, age group, experience and any special
-          requirements — share only what they need.
+          on other members’ listings. If you open a shop, the items in it — each one’s name, price,
+          details, photo and whether it is available today. When you tap Call or WhatsApp on someone
+          else’s listing, we note that you got in touch, by which of the two, and when; the seller
+          sees only how many neighbours got in touch, never who, and a few days later we may ask you
+          once how it went. If you report a listing, a review or a comment, we keep the report: what
+          it was about, the reason you picked and anything you added. If you block another member,
+          we keep who you blocked. When you sign up for an activity, organisers may ask for details
+          such as the type of performance, age group, experience and any special requirements —
+          share only what they need.
         </p>
         <p>
           <Strong>Money records.</Strong> Contributions to an event fund — the amount, the payment
@@ -132,20 +136,16 @@ export default function PrivacyPage() {
           store only the last four digits of the society’s account number.
         </p>
         <p>
-          <Strong>WhatsApp.</Strong> If you use the {LEGAL.product} WhatsApp bot, we store your
-          WhatsApp phone number, the link between that number and your account, and the messages you
-          send to and receive from the bot, including their delivery status.
-        </p>
-        <p>
           <Strong>Mobile app.</Strong> If you allow notifications, we store a push-notification
-          token for your device, the platform (Android or iOS) and the app version, and the in-app
-          notifications we create for you.
+          token for your device, the platform (Android or iOS), the app version and build number,
+          and the in-app notifications we create for you. The build number tells us whether your
+          copy of the app is out of date, so we can let you know once when a newer one is out.
         </p>
         <p>
           <Strong>Activity records.</Strong> An audit trail of significant actions — for example who
           approved an expense or changed a fund — with the time and whether it came from the web,
-          mobile, WhatsApp or the API. Our hosting and database providers also keep routine
-          technical logs, such as IP addresses and request times, to operate and secure the service.
+          mobile or the API. Our hosting and database providers also keep routine technical logs,
+          such as IP addresses and request times, to operate and secure the service.
         </p>
         <p>
           <Strong>Crash reports.</Strong> When the app or the website hits an error, we send a
@@ -165,7 +165,7 @@ export default function PrivacyPage() {
           <li>let you join a community and let its admins approve members;</li>
           <li>run events: tasks, activities, volunteer roles, polls, announcements and funds;</li>
           <li>keep an accurate, auditable record of contributions and spending;</li>
-          <li>answer you over WhatsApp and send notifications you have allowed;</li>
+          <li>send notifications you have allowed;</li>
           <li>prevent abuse, investigate problems and keep the service secure; and</li>
           <li>meet our legal obligations.</li>
         </LegalList>
@@ -245,12 +245,10 @@ export default function PrivacyPage() {
             <Strong>Expo</Strong> — building the mobile apps and delivering push notifications,
             which then pass through Apple Push Notification service on iPhone and Google’s Firebase
             Cloud Messaging on Android. They receive your device’s push token and the notification’s
-            title and text. We use Firebase only to deliver notifications — not Firebase Analytics
-            or any other tracking.
-          </li>
-          <li>
-            <Strong>Meta (WhatsApp Business Platform)</Strong> — carrying messages between you and
-            the WhatsApp bot.
+            title and text. Expo also delivers updates to the app itself: when the app checks for
+            one, it sends Expo the app’s version and a random number made for that copy of the app,
+            which is not linked to your name, email or account. We use Firebase only to deliver
+            notifications — not Firebase Analytics or any other tracking.
           </li>
           <li>
             <Strong>Google</Strong> — if you choose to sign in with Google, and through Google Play,
@@ -304,7 +302,7 @@ export default function PrivacyPage() {
           <li>
             your profile, community memberships, flat assignments, join and move requests, votes,
             sign-ups, comments and reactions, marketplace listings and reviews, reports you made,
-            your blocks, WhatsApp link, notification tokens and notifications are deleted;
+            your blocks, notification tokens and notifications are deleted;
           </li>
           <li>
             if something you posted was reported, the record of that report — why it was reported,
@@ -316,11 +314,7 @@ export default function PrivacyPage() {
             contributions, expenses and audit entries you were part of are{' '}
             <Strong>kept but no longer linked to your account</Strong>, because a community’s ledger
             has to keep adding up. A contribution can remain associated with the flat it was made
-            for, along with the payment screenshot that proves it;
-          </li>
-          <li>
-            messages exchanged with the WhatsApp bot are kept as operational records with your phone
-            number but without the link to your account. We will delete them on request.
+            for, along with the payment screenshot that proves it.
           </li>
         </LegalList>
         <p>
@@ -361,9 +355,8 @@ export default function PrivacyPage() {
           </li>
           <li>
             <Strong>withdraw consent</Strong> at any time, as easily as you gave it — for example by
-            turning off notifications in your phone’s settings, opting out of WhatsApp by messaging
-            STOP, or deleting your account. Withdrawal does not affect processing that already
-            happened;
+            turning off notifications in your phone’s settings or deleting your account. Withdrawal
+            does not affect processing that already happened;
           </li>
           <li>
             <Strong>nominate</Strong> someone to exercise these rights on your behalf if you die or

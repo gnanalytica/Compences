@@ -266,7 +266,7 @@ mattered with it.
 A member can delete their account from inside either app, and from a public web
 page for anybody who has already uninstalled — both stores require all three.
 What goes is everything personal: the profile, every membership, the flat, join
-requests, votes, sign-ups, notifications, the WhatsApp link and the push token.
+requests, votes, sign-ups, notifications and the push token.
 What stays is the money: contributions and bills remain in the society's ledger
 with the link to the person removed, because a total that changes when somebody
 leaves is not a record.

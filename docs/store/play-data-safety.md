@@ -59,34 +59,34 @@ own definition says so; the Privacy Policy lists them anyway.
 
 ### Messages
 
-| Data type             | Collected | Required or optional | Purposes          | Note                                                                                   |
-| --------------------- | --------- | -------------------- | ----------------- | -------------------------------------------------------------------------------------- |
-| Other in-app messages | Yes       | Optional             | App functionality | Comments, suggestions and announcements you write; WhatsApp bot messages if you use it |
-| Emails, SMS or MMS    | No        | —                    | —                 | The app does not read your email or SMS                                                |
+| Data type             | Collected | Required or optional | Purposes          | Note                                              |
+| --------------------- | --------- | -------------------- | ----------------- | ------------------------------------------------- |
+| Other in-app messages | Yes       | Optional             | App functionality | Comments, suggestions and announcements you write |
+| Emails, SMS or MMS    | No        | —                    | —                 | The app does not read your email or SMS           |
 
 ### App activity
 
-| Data type                    | Collected | Required or optional | Purposes          | Note                                                                                                            |
-| ---------------------------- | --------- | -------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------- |
-| App interactions             | **No**    | —                    | —                 | There is no analytics SDK. The audit trail records changes to the society's records, not your use of the app    |
-| Other user-generated content | Yes       | Optional             | App functionality | Votes, activity sign-ups, volunteer roles, marketplace listings and reviews, reports you make and who you block |
-| In-app search history        | No        | —                    | —                 | —                                                                                                               |
-| Installed apps               | No        | —                    | —                 | —                                                                                                               |
-| Other actions                | No        | —                    | —                 | —                                                                                                               |
+| Data type                    | Collected | Required or optional | Purposes          | Note                                                                                                                                                                                                                              |
+| ---------------------------- | --------- | -------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App interactions             | Yes       | Required             | App functionality | Only that you tapped Call or WhatsApp on a marketplace listing (`listing_enquiries`): sellers see a count, never who, and you are asked once for a review. Required because every such tap is recorded. There is no analytics SDK |
+| Other user-generated content | Yes       | Optional             | App functionality | Votes, activity sign-ups, volunteer roles, marketplace listings and reviews, reports you make and who you block                                                                                                                   |
+| In-app search history        | No        | —                    | —                 | —                                                                                                                                                                                                                                 |
+| Installed apps               | No        | —                    | —                 | —                                                                                                                                                                                                                                 |
+| Other actions                | No        | —                    | —                 | —                                                                                                                                                                                                                                 |
 
 ### App info and performance
 
 | Data type                  | Collected | Required or optional | Purposes                                                                                        | Note                                                                                                                              |
 | -------------------------- | --------- | -------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | Crash logs                 | Yes       | Optional             | App functionality, **Analytics** (Google's definition of Analytics includes diagnosing crashes) | Sentry, only when a DSN is configured. **Answer "Data is not linked to your identity"** — see the scrubbing in `observability.ts` |
-| Diagnostics                | Yes       | Optional             | App functionality                                                                               | The app version sent with a push token, and nothing else                                                                          |
+| Diagnostics                | Yes       | Optional             | App functionality                                                                               | The app version and build number sent with a push token, and nothing else                                                         |
 | Other app performance data | No        | —                    | —                                                                                               | No traces; `tracesSampleRate: 0`                                                                                                  |
 
 ### Device or other IDs
 
-| Data type           | Collected | Required or optional | Purposes          | Note                                                                |
-| ------------------- | --------- | -------------------- | ----------------- | ------------------------------------------------------------------- |
-| Device or other IDs | Yes       | Optional             | App functionality | The push notification token, stored only if you allow notifications |
+| Data type           | Collected | Required or optional | Purposes          | Note                                                                                                                                                                                                     |
+| ------------------- | --------- | -------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Device or other IDs | Yes       | Required             | App functionality | The push notification token, stored only if you allow notifications; and the random per-install ID the app sends Expo when it checks for an update to itself (`EAS-Client-ID`), not tied to your account |
 
 ### Everything else: No
 

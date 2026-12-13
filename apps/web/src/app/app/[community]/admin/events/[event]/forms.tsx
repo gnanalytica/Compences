@@ -156,7 +156,7 @@ export function EventDetailsForm({
   return (
     <form action={action} className="space-y-4">
       <Hidden slug={slug} eventSlug={event.slug} />
-      {/* Kept as it was for the WhatsApp bot's messages; the app shows none. */}
+      {/* Kept as it was so a save does not clear it; the app shows none. */}
       <input type="hidden" name="emoji" value={event.emoji} />
       <Field label="Name" htmlFor="ev-name" error={state.fieldErrors?.name} required>
         {(control) => <Input {...control} name="name" defaultValue={event.name} required />}

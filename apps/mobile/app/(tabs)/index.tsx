@@ -42,6 +42,7 @@ import {
 } from '../../src/components/ui';
 import { LinkRow } from '../../src/components/admin-ui';
 import { ResidentViewBanner } from '../../src/components/view-switch';
+import { UpdateCard } from '../../src/components/update-notice';
 import { FestivalHero } from '../../src/components/festival';
 import { FundKey, Meter, StatTile } from '../../src/components/event-ui';
 import { todoTitle } from '../../src/components/todo-queue';
@@ -161,6 +162,8 @@ export default function Home() {
         </View>
 
         <ResidentViewBanner />
+
+        <UpdateCard />
 
         {setupOpen && setup.data ? (
           <SetupCard steps={setupSteps(setup.data)} onOpen={() => router.push('/admin/setup')} />
