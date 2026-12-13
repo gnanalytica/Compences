@@ -4,7 +4,7 @@ import { FcError, fcCall, fcRoute, type FcContext, type FcDb, type FcDeps } from
 /**
  * What each /api/fc/* route does, kept here so the route files stay one line
  * and the tests can run every route against a fake database. Shapes are
- * contract v1, section 3; the SQL functions in migration 1213.0300 build
+ * contract v1, section 3; the SQL functions in migration 1214.0200 build
  * them, and every one of those re-checks the member, the phone and the role.
  */
 

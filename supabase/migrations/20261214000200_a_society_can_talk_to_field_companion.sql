@@ -1,5 +1,5 @@
 -- ============================================================================
--- Compences · 1213.0300 · A society can talk to Field Companion
+-- Compences · 1214.0200 · A society can talk to Field Companion
 -- ----------------------------------------------------------------------------
 -- Field Companion is the WhatsApp assistant. A society's committee links it
 -- by typing a one-time code from Field Companion into Admin → Integrations;

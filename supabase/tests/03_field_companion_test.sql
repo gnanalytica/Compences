@@ -2,7 +2,7 @@
 -- Compences · Field Companion test suite
 -- ----------------------------------------------------------------------------
 -- Runs after 02_rls_test.sql, into the same test.results, with fixtures of its
--- own (02 leaves its societies heavily changed). It proves what 1213.0300
+-- own (02 leaves its societies heavily changed). It proves what 1214.0200
 -- promises:
 --
 --   · only the service role can call any of it
