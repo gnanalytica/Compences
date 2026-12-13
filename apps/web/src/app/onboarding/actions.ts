@@ -183,8 +183,10 @@ export type HandoverState = ActionState & {
     summary: string;
     /** Entries with no flat number, or repeats. */
     skipped: number;
-    /** Flats left out because a tower or number is longer than 20 characters. */
+    /** Flats left out because their number is longer than 20 characters. */
     tooLong: { count: number; examples: string[] };
+    /** Towers given a shorter name so they fit. */
+    renamed: { from: string; to: string }[];
     /** The flats, for the founder to pick theirs: value is flatKey, label flatLabel. */
     flatOptions: { value: string; label: string; tower: string | null }[];
   };
@@ -206,7 +208,17 @@ export async function checkHandoverCode(
       : { error: HANDOVER_MESSAGES[result.reason] };
   }
 
-  const { project, flats, skipped, tooLong } = result.handover;
+  const { project, flats, skipped, tooLong, renamed } = result.handover;
+  if (flats.length === 0) {
+    // Nothing would come in, so the code is not used: the builder can fix the
+    // list in Propalance and the same code still works.
+    return {
+      fieldErrors: {
+        handover_code:
+          'This code brings no flats this app can take. Ask the builder to check the project’s flat list in Propalance; the code stays unused.',
+      },
+    };
+  }
   return {
     code: normaliseHandoverCode(formData.get('handover_code')) ?? undefined,
     preview: {
@@ -220,6 +232,7 @@ export async function checkHandoverCode(
       summary: describeHandover(result.handover),
       skipped,
       tooLong,
+      renamed: renamed.slice(0, 5),
       flatOptions: flats.map((row) => ({
         value: flatKey(row),
         label: flatLabel(row),
@@ -315,6 +328,12 @@ export async function createSociety(
     const preview = await askHandover(handoverCode, { baseUrl: propalanceUrl() });
     if (!preview.ok) return { error: HANDOVER_MESSAGES[preview.reason] };
     handover = preview.handover;
+    if (handover.flats.length === 0) {
+      return {
+        error:
+          'This code brings no flats this app can take, so it was not used. Ask the builder to check the project’s flat list in Propalance.',
+      };
+    }
 
     const picked = String(formData.get('handover_flat') ?? '');
     if (picked) {

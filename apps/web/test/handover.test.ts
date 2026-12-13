@@ -4,6 +4,7 @@ import {
   HANDOVER_PATH,
   MAX_HANDOVER_FLATS,
   MAX_TOWER_LENGTH,
+  shortTowerNames,
   askHandover,
   describeHandover,
   finishHandover,
@@ -123,12 +124,12 @@ describe('reading a handover into flats', () => {
     expect(handover?.tooLong.count).toBe(0);
   });
 
-  it('keeps to the tower and number lengths Admin → Flats allows, and names what it left out', () => {
+  it('keeps to the lengths Admin → Flats allows: long towers are shortened, long numbers left out', () => {
     expect(MAX_TOWER_LENGTH).toBe(20);
     const handover = readHandover({
       project,
       flats: [
-        { block: 'T'.repeat(20), number: '1' }, // exactly 20: fits
+        { block: 'T'.repeat(20), number: '1' }, // exactly 20: fits as it is
         { block: 'Prestige Lakeside Habitat Tower 12', number: '703' },
         { block: 'Prestige Lakeside Habitat Tower 12', number: '704' },
         { block: 'A', number: 'x'.repeat(21) },
@@ -136,14 +137,33 @@ describe('reading a handover into flats', () => {
         { block: 'Prestige Lakeside Habitat Tower 14', number: '101' }, // a repeat
       ],
     });
-    expect(handover?.flats.map(flatLabel)).toEqual([`${'T'.repeat(20)} 1`]);
-    expect(handover?.tooLong.count).toBe(4);
-    expect(handover?.tooLong.examples).toEqual([
-      'PRESTIGE LAKESIDE HABITAT TOWER 12 703',
-      'PRESTIGE LAKESIDE HABITAT TOWER 12 704',
-      `A ${'x'.repeat(21)}`,
+    expect(handover?.flats.map(flatLabel)).toEqual([
+      `${'T'.repeat(20)} 1`,
+      'PRESTIGE LAKESIDE 12 703',
+      'PRESTIGE LAKESIDE 12 704',
+      'PRESTIGE LAKESIDE 14 101',
     ]);
+    expect(handover?.flats.every((row) => (row.block ?? '').length <= MAX_TOWER_LENGTH)).toBe(true);
+    expect(handover?.renamed).toEqual([
+      { from: 'PRESTIGE LAKESIDE HABITAT TOWER 12', to: 'PRESTIGE LAKESIDE 12' },
+      { from: 'PRESTIGE LAKESIDE HABITAT TOWER 14', to: 'PRESTIGE LAKESIDE 14' },
+    ]);
+    expect(handover?.tooLong).toEqual({ count: 1, examples: [`A ${'x'.repeat(21)}`] });
     expect(handover?.skipped).toBe(1);
+  });
+
+  it('keeps shortened towers apart from each other and from short towers', () => {
+    const names = shortTowerNames([
+      { block: 'Sunrise Meadows Phase Two Block' },
+      { block: 'Sunrise Meadows Phase Two Blocks' },
+      { block: 'Sunrise Meadows Ph 1' }, // a real short tower that a number could clash with
+      { block: 'Green Valley Residency East Wing A' },
+      { block: 'Green Valley Residency West Wing A' },
+    ]);
+    const all = [...names.values(), 'SUNRISE MEADOWS PH 1'];
+    expect(new Set(all).size).toBe(all.length);
+    for (const to of names.values()) expect(to.length).toBeLessThanOrEqual(MAX_TOWER_LENGTH);
+    expect(names.size).toBe(4);
   });
 
   it('gives each flat one key and one label, as the founder picks it', () => {

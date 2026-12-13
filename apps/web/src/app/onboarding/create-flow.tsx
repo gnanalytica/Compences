@@ -363,10 +363,17 @@ function HandoverStep({
               could not be read as a flat, or repeated one, and will be left out.
             </p>
           ) : null}
+          {preview.renamed.length ? (
+            <p className="text-ink-muted mt-1 text-xs">
+              Tower names longer than 20 characters are shortened:{' '}
+              {preview.renamed.map((r) => `${r.from} → ${r.to}`).join('; ')}. You can rename them
+              later in Society settings → Flats.
+            </p>
+          ) : null}
           {preview.tooLong.count ? (
             <p className="text-ink-muted mt-1 text-xs">
               {preview.tooLong.count} {preview.tooLong.count === 1 ? 'flat has' : 'flats have'} a
-              tower or flat number longer than 20 characters and will be left out
+              flat number longer than 20 characters and will be left out
               {preview.tooLong.examples.length
                 ? ` (for example ${preview.tooLong.examples.join(', ')})`
                 : ''}

@@ -215,6 +215,46 @@ describe('asking about a handover code is limited per person, here', () => {
   });
 });
 
+describe('a handover that brings no flats is refused, and the code is not used', () => {
+  const noFlats = {
+    project: { name: 'Empty Project' },
+    flats: [{ block: 'A', number: 'x'.repeat(21) }],
+  };
+
+  it('says so when the code is checked', async () => {
+    auth.requireUser.mockResolvedValue({ id: 'user-1' });
+    supabase.getSupabase.mockResolvedValue(fakeSupabase());
+    fetchSpy.mockResolvedValue(ok(noFlats));
+    const { checkHandoverCode } = await import('@/app/onboarding/actions');
+    const state = await checkHandoverCode({}, form({ handover_code: 'HO-7KQ2-M9XD' }));
+    expect(state.preview).toBeUndefined();
+    expect(state.fieldErrors?.handover_code).toMatch(/no flats/);
+  });
+
+  it('founds nothing and commits nothing', async () => {
+    auth.requireUser.mockResolvedValue({ id: 'user-1' });
+    const db = fakeSupabase();
+    supabase.getSupabase.mockResolvedValue(db);
+    fetchSpy.mockResolvedValue(ok(noFlats));
+    const { createSociety } = await import('@/app/onboarding/actions');
+    const state = await createSociety(
+      {},
+      form({
+        name: 'Empty Heights',
+        city: 'Pune',
+        phone: '9845010101',
+        handover_code: 'HO-7KQ2-M9XD',
+      }),
+    );
+    expect(state.error).toMatch(/not used/);
+    expect(db.rpc).not.toHaveBeenCalledWith('create_society', expect.anything());
+    // Only previews were asked for: no call carried commit.
+    for (const [, init] of fetchSpy.mock.calls) {
+      expect(String((init as RequestInit).body)).not.toContain('commit');
+    }
+  });
+});
+
 describe('with a handover, the founder lives in one of the builder’s flats', () => {
   const founding = (extra: Record<string, string>) =>
     form({

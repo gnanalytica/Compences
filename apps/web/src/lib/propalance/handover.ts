@@ -83,8 +83,10 @@ export type Handover = {
   flats: FlatRow[];
   /** Entries in the answer with no flat number, or repeating one already read. */
   skipped: number;
-  /** Flats left out because their tower or number is longer than Admin → Flats allows. */
+  /** Flats left out because their number is longer than Admin → Flats allows. */
   tooLong: { count: number; examples: string[] };
+  /** Towers whose name was longer than Admin → Flats allows, and the shorter name used. */
+  renamed: { from: string; to: string }[];
   /** Distinct towers among `flats`; 0 when the project has none. */
   towers: number;
 };
@@ -107,13 +109,42 @@ const line = (value: unknown, max: number): string | null => {
 };
 
 /**
+ * Long tower names, upper-cased, mapped to a name Admin → Flats takes, so
+ * their flats still come in. The start of the name is kept with its last word
+ * when that is short ("PRESTIGE LAKESIDE HABITAT TOWER 12" → "PRESTIGE
+ * LAKESIDE 12"); otherwise, or when that name is taken, a number tells towers
+ * apart ("… 1", "… 2"). A shortened name never takes another tower's name.
+ */
+export function shortTowerNames(flats: unknown[]): Map<string, string> {
+  const names = new Set<string>();
+  for (const flat of flats) {
+    const f = (flat && typeof flat === 'object' ? flat : {}) as Record<string, unknown>;
+    if (typeof f.block === 'string') names.add(f.block.replace(/\s+/g, ' ').trim().toUpperCase());
+  }
+  const taken = new Set([...names].filter((name) => name.length <= MAX_TOWER_LENGTH));
+  const fit = (name: string, tail: string) =>
+    `${name.slice(0, MAX_TOWER_LENGTH - tail.length - 1).trimEnd()} ${tail}`;
+  const short = new Map<string, string>();
+  let n = 0;
+  for (const name of [...names].filter((name) => name.length > MAX_TOWER_LENGTH).sort()) {
+    const last = name.split(' ').pop() ?? '';
+    let candidate = last.length <= 6 && name.includes(' ') ? fit(name, last) : '';
+    while (!candidate || taken.has(candidate)) candidate = fit(name, String(++n));
+    taken.add(candidate);
+    short.set(name, candidate);
+  }
+  return short;
+}
+
+/**
  * Propalance's answer as flats this society can take, or null when it is not
  * a handover at all (no project name, flats not a list, or more than 5,000 of
  * them). Each flat is read the way a pasted list is: the tower in capitals,
  * the number as written. A flat with no number, or a repeat of one already
- * read, is counted in `skipped`; one whose tower or number is longer than
- * Admin → Flats takes is counted, with a few examples, in `tooLong`. Neither
- * is added.
+ * read, is counted in `skipped`; one whose number is longer than Admin →
+ * Flats takes is counted, with a few examples, in `tooLong`. Neither is added.
+ * A tower name too long for Admin → Flats is shortened (see shortTowerNames)
+ * and listed in `renamed`, so its flats still come in.
  */
 export function readHandover(json: unknown): Handover | null {
   if (!json || typeof json !== 'object' || Array.isArray(json)) return null;
@@ -125,19 +156,21 @@ export function readHandover(json: unknown): Handover | null {
 
   const rows: FlatRow[] = [];
   const seen = new Set<string>();
+  const shortTowers = shortTowerNames(flats);
   let skipped = 0;
   const tooLong = { count: 0, examples: [] as string[] };
   for (const flat of flats) {
     const f = (flat && typeof flat === 'object' ? flat : {}) as Record<string, unknown>;
     const number = typeof f.number === 'string' ? f.number.replace(/\s+/g, ' ').trim() : '';
-    const tower = typeof f.block === 'string' ? f.block.replace(/\s+/g, ' ').trim() : '';
+    const written = typeof f.block === 'string' ? f.block.replace(/\s+/g, ' ').trim() : '';
+    const tower = shortTowers.get(written.toUpperCase()) ?? written;
     const block = tower ? tower.toUpperCase() : null;
     const key = `${block ?? ''}|${number.toUpperCase()}`;
     if (!number || seen.has(key)) {
       skipped += 1;
       continue;
     }
-    if (number.length > MAX_FLAT_LENGTH || tower.length > MAX_TOWER_LENGTH) {
+    if (number.length > MAX_FLAT_LENGTH) {
       tooLong.count += 1;
       if (tooLong.examples.length < TOO_LONG_EXAMPLES) {
         // Shortened for the preview line; the flat itself is left out whole.
@@ -161,6 +194,7 @@ export function readHandover(json: unknown): Handover | null {
     flats: rows,
     skipped,
     tooLong,
+    renamed: [...shortTowers].map(([from, to]) => ({ from, to })),
     towers: new Set(rows.flatMap((row) => (row.block ? [row.block] : []))).size,
   };
 }
