@@ -97,6 +97,11 @@ alter table public.expenses
 -- a flag that lasts only for its own transaction; nothing a client sends can
 -- set it. And the rule the committee asked for moves to where it matters: no
 -- bill is approved until it names its vendor and carries its copy.
+--
+-- That approval check covers bills filed from this migration on. Bills on the
+-- books before it were filed under the old rules (some before 0930.0100, with
+-- no copy at all), and 0930.0100 deliberately left them as they were; a bill
+-- among them still pending, or revised later, is approved as it always was.
 create or replace function app.bill_has_vendor_and_copy()
 returns trigger
 language plpgsql
@@ -125,6 +130,9 @@ language plpgsql
 set search_path = ''
 as $$
 begin
+  if old.created_at < timestamptz '2026-12-13 00:00:00+05:30' then
+    return new;
+  end if;
   if coalesce(btrim(new.vendor), '') = '' then
     raise exception 'Name the vendor before approving this bill'
       using errcode = '23514';

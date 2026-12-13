@@ -345,6 +345,64 @@ select test.eq(
   '/app/fc-one/money', 'the committee does');
 
 -- ---------------------------------------------------------------------------
+-- Shapes: exactly the keys contract v1 names, no more
+-- ---------------------------------------------------------------------------
+reset role;
+create or replace function test.fc_keys(p jsonb)
+returns text language sql immutable as $$
+  select string_agg(k, ',' order by k collate "C") from jsonb_object_keys(p) k;
+$$;
+set role service_role;
+select test.eq(test.fc_keys(public.fc_me('f2000000-0000-4000-8000-000000000001',
+    'f3000000-0000-4000-8000-000000000001', '+15555550101')),
+  'appUrl,flat,name,ref,role,society,timezone', 'me has the contract''s keys');
+select test.eq(test.fc_keys(public.fc_overview('f2000000-0000-4000-8000-000000000001',
+    'f3000000-0000-4000-8000-000000000001', '+15555550101')),
+  'events,notices,openActivities,openPolls,openVolunteerRoles,society', 'so does the overview');
+select test.eq(test.fc_keys(public.fc_overview('f2000000-0000-4000-8000-000000000001',
+    'f3000000-0000-4000-8000-000000000001', '+15555550101') -> 'events' -> 0),
+  'availablePaise,contributors,endsOn,fundTargetPaise,id,kind,name,raisedPaise,readinessPct,slug,spentPaise,startsOn,status,url',
+  'and each of its events');
+select test.eq(test.fc_keys(public.fc_overview('f2000000-0000-4000-8000-000000000001',
+    'f3000000-0000-4000-8000-000000000001', '+15555550101') -> 'notices' -> 0),
+  'audience,body,id,postedAt,title', 'and each of its notices');
+select public.fc_event('f2000000-0000-4000-8000-000000000001',
+    'f3000000-0000-4000-8000-000000000001', '+15555550101', 'fc-holi') as holi \gset
+select test.eq(test.fc_keys(:'holi'::jsonb),
+  'activities,event,tasks,url,volunteerRoles', 'an event has the contract''s keys');
+select test.eq(test.fc_keys(:'holi'::jsonb -> 'event'),
+  'availablePaise,contributors,description,endsOn,fundTargetPaise,id,kind,name,raisedPaise,readinessPct,slug,spentPaise,startsOn,status,url',
+  'its card adds the description');
+select test.eq(test.fc_keys(:'holi'::jsonb -> 'tasks'), 'done,mine,total', 'its tasks');
+select test.eq(test.fc_keys(:'holi'::jsonb -> 'tasks' -> 'mine' -> 0),
+  'dueOn,id,status,title', 'the asker''s tasks');
+select test.eq(test.fc_keys(:'holi'::jsonb -> 'activities' -> 0),
+  'id,name,registered,spotsLeft,startsAt', 'its activities');
+select test.eq(test.fc_keys(:'holi'::jsonb -> 'volunteerRoles' -> 0),
+  'id,mine,name,needed,signedUp', 'its volunteer roles');
+select public.fc_mine('f2000000-0000-4000-8000-000000000001',
+    'f3000000-0000-4000-8000-000000000001', '+15555550101') as mine \gset
+select test.eq(test.fc_keys(:'mine'::jsonb),
+  'activities,contributions,tasks,volunteering', 'mine has the contract''s keys');
+select test.eq(test.fc_keys(:'mine'::jsonb -> 'contributions' -> 0),
+  'amountPaise,date,eventName,receiptNo,status', 'and so does each contribution');
+select test.eq((:'mine'::jsonb -> 'contributions' -> 0 ->> 'amountPaise')::bigint, 50100::bigint,
+  'in paise');
+select test.eq(test.fc_keys(:'mine'::jsonb -> 'tasks' -> 0),
+  'dueOn,eventName,id,status,title', 'and each task');
+select test.eq(test.fc_keys(public.fc_market('f2000000-0000-4000-8000-000000000001',
+    'f3000000-0000-4000-8000-000000000001', '+15555550101', null, null) -> 'listings' -> 0),
+  'category,id,phone,price,rating,reviews,title,url,whatsapp', 'a listing has the contract''s keys');
+select test.eq(test.fc_keys(public.fc_todo('f2000000-0000-4000-8000-000000000001',
+    'f3000000-0000-4000-8000-000000000002', '+15555550102')),
+  'items,joinRequests,pendingContributions,pendingExpenses,reports', 'so does the to-do queue');
+select test.eq(test.fc_keys(public.fc_money('f2000000-0000-4000-8000-000000000001', :'cora', '+15555550103')),
+  'events,societyBalancePaise,url', 'and the money');
+select test.eq(test.fc_keys(public.fc_money('f2000000-0000-4000-8000-000000000001', :'cora', '+15555550103')
+    -> 'events' -> 0),
+  'availablePaise,name,pendingExpensesPaise,raisedPaise,spentPaise', 'and each event in it');
+
+-- ---------------------------------------------------------------------------
 -- Writes
 -- ---------------------------------------------------------------------------
 select test.raises(
@@ -483,6 +541,22 @@ select test.eq(
      from public.expenses where id = :'chat_bill'),
   'pending/f3000000-0000-4000-8000-000000000002/2500.50/From the market',
   'a bill from chat is pending, in the asker''s name, in rupees');
+select public.fc_todo('f2000000-0000-4000-8000-000000000001', :'cora', '+15555550103') as cora_todo \gset
+select test.eq(
+  (select (i ->> 'amountPaise')::bigint from jsonb_array_elements(:'cora_todo'::jsonb -> 'items') i
+    where i ->> 'kind' = 'bill_to_approve' and i ->> 'title' = 'Colours'),
+  250050::bigint, 'the committee finds the bill in its to-do queue, in paise');
+select test.eq(
+  test.fc_keys((select i from jsonb_array_elements(:'cora_todo'::jsonb -> 'items') i limit 1)),
+  'amountPaise,eventName,kind,subtitle,title,url', 'as an item with the contract''s keys');
+select test.eq((:'cora_todo'::jsonb ->> 'pendingExpenses')::int, 1,
+  'and counts it as one pending bill');
+select test.eq(
+  (select count(*)::int from jsonb_array_elements(
+     public.fc_todo('f2000000-0000-4000-8000-000000000001',
+       'f3000000-0000-4000-8000-000000000002', '+15555550102') -> 'items') i
+    where i ->> 'kind' = 'bill_to_approve'),
+  0, 'staff, who filed it, are not asked to approve it');
 reset role;
 
 select test.act_as('f1000000-0000-4000-8000-000000000003');
@@ -500,6 +574,19 @@ select test.act_as('f1000000-0000-4000-8000-000000000003');
 select test.eq(
   (select status::text from public.review_expense(:'chat_bill', 'approved')),
   'approved', 'once the photo is attached, the committee approves it in the app');
+reset role;
+
+-- A bill from before this rule, filed without a copy, is approved as before.
+select set_config('app.bill_to_follow', 'on', false);
+insert into public.expenses (id, event_id, community_id, name, amount, status, requested_by, created_at)
+values ('fc000000-0000-4000-8000-000000000001', 'f5000000-0000-4000-8000-000000000001',
+        'f2000000-0000-4000-8000-000000000001', 'Old tent bill', 300, 'pending',
+        'f3000000-0000-4000-8000-000000000002', '2026-09-01 10:00+05:30');
+select set_config('app.bill_to_follow', '', false);
+select test.act_as('f1000000-0000-4000-8000-000000000003');
+select test.eq(
+  (select status::text from public.review_expense('fc000000-0000-4000-8000-000000000001', 'approved')),
+  'approved', 'a bill filed before the rule is approved the way it always was');
 reset role;
 
 -- ---------------------------------------------------------------------------
