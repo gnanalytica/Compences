@@ -1,6 +1,6 @@
 /**
  * Display helpers. Shared so a rupee total, a date or a receipt number reads
- * identically on the web, on a phone and in a WhatsApp reply.
+ * identically on the web and on a phone.
  */
 
 /** `{ block: 'A', number: '101' }` → `A-101`; blockless societies → `101`. */

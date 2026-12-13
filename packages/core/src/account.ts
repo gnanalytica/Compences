@@ -49,7 +49,7 @@ export const DELETE_ACCOUNT_EFFECTS = [
   'Your profile, phone number and photo.',
   'Your membership of every society, your flat, and your join requests.',
   'Your votes, activity sign-ups, volunteer roles and suggestions.',
-  'Your notifications, your WhatsApp link and your push notification tokens.',
+  'Your notifications and your push notification tokens.',
 ] as const;
 
 export const DELETE_ACCOUNT_KEPT = [

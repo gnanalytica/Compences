@@ -2,8 +2,8 @@ import type { Enums } from '@compences/supabase';
 
 /**
  * Event vocabulary and the arithmetic every surface repeats. Kept here so the
- * web app, the mobile app and the WhatsApp bot describe the same event with
- * the same words and the same numbers.
+ * web app and the mobile app describe the same event with the same words and
+ * the same numbers.
  */
 
 export type EventStatus = Enums<'event_status'>;
@@ -70,8 +70,8 @@ export const FUND_RULES: FundRule[] = [
 ];
 
 /**
- * The emoji a campaign carries into the WhatsApp bot's messages. The apps show
- * none: a campaign wears its colours and a line drawing instead.
+ * The emoji stored with a campaign. The apps show none: a campaign wears its
+ * colours and a line drawing instead.
  */
 export const CAMPAIGN_EMOJI = '🤝';
 

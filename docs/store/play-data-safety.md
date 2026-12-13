@@ -59,20 +59,20 @@ own definition says so; the Privacy Policy lists them anyway.
 
 ### Messages
 
-| Data type             | Collected | Required or optional | Purposes          | Note                                                                                   |
-| --------------------- | --------- | -------------------- | ----------------- | -------------------------------------------------------------------------------------- |
-| Other in-app messages | Yes       | Optional             | App functionality | Comments, suggestions and announcements you write; WhatsApp bot messages if you use it |
-| Emails, SMS or MMS    | No        | —                    | —                 | The app does not read your email or SMS                                                |
+| Data type             | Collected | Required or optional | Purposes          | Note                                              |
+| --------------------- | --------- | -------------------- | ----------------- | ------------------------------------------------- |
+| Other in-app messages | Yes       | Optional             | App functionality | Comments, suggestions and announcements you write |
+| Emails, SMS or MMS    | No        | —                    | —                 | The app does not read your email or SMS           |
 
 ### App activity
 
-| Data type                    | Collected | Required or optional | Purposes          | Note                                                                                                                                                                                 |
-| ---------------------------- | --------- | -------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| App interactions             | Yes       | Optional             | App functionality | Only that you tapped Call or WhatsApp on a marketplace listing (`listing_enquiries`): sellers see a count, never who, and you are asked once for a review. There is no analytics SDK |
-| Other user-generated content | Yes       | Optional             | App functionality | Votes, activity sign-ups, volunteer roles, marketplace listings and reviews, reports you make and who you block                                                                      |
-| In-app search history        | No        | —                    | —                 | —                                                                                                                                                                                    |
-| Installed apps               | No        | —                    | —                 | —                                                                                                                                                                                    |
-| Other actions                | No        | —                    | —                 | —                                                                                                                                                                                    |
+| Data type                    | Collected | Required or optional | Purposes          | Note                                                                                                                                                                                                                              |
+| ---------------------------- | --------- | -------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App interactions             | Yes       | Required             | App functionality | Only that you tapped Call or WhatsApp on a marketplace listing (`listing_enquiries`): sellers see a count, never who, and you are asked once for a review. Required because every such tap is recorded. There is no analytics SDK |
+| Other user-generated content | Yes       | Optional             | App functionality | Votes, activity sign-ups, volunteer roles, marketplace listings and reviews, reports you make and who you block                                                                                                                   |
+| In-app search history        | No        | —                    | —                 | —                                                                                                                                                                                                                                 |
+| Installed apps               | No        | —                    | —                 | —                                                                                                                                                                                                                                 |
+| Other actions                | No        | —                    | —                 | —                                                                                                                                                                                                                                 |
 
 ### App info and performance
 

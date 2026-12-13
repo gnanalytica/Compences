@@ -12,8 +12,8 @@ export type PageSection = { id: string; label: string; count?: number };
  * About was all most residents ever saw; Activities and Money sat behind taps
  * they never made.
  *
- * Links with `?tab=money` still land on their section, because the WhatsApp
- * bot has sent a great many of them. Organisers' pages follow the sections as
+ * Links with `?tab=money` still land on their section, because links shared
+ * before the sections replaced the tabs carry them. Organisers' pages follow the sections as
  * plain links, after a hairline, as they did in the tab strip.
  */
 export function SectionBar({

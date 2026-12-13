@@ -22,35 +22,37 @@ Tracking Transparency; there is nothing to ask for.
 
 ### Data Linked to You — used for App Functionality
 
-| Apple category | Type                 | What it actually is                                                                                                                     |
-| -------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Contact Info   | Name                 | `profiles.full_name`                                                                                                                    |
-| Contact Info   | Email Address        | The sign-in address                                                                                                                     |
-| Contact Info   | Phone Number         | Asked when founding or joining; so the committee can reach you. A marketplace listing carries the number its seller types               |
-| Contact Info   | Physical Address     | Your society and flat                                                                                                                   |
-| Identifiers    | User ID              | `auth.users.id`                                                                                                                         |
-| Identifiers    | Device ID            | The push notification token, if you allow notifications                                                                                 |
-| Financial Info | Other Financial Info | Contribution amounts and the UPI reference you type in                                                                                  |
-| User Content   | Photos or Videos     | Bills, payment screenshots and marketplace listing photos                                                                               |
-| User Content   | Other User Content   | Suggestions, comments, announcements, votes, sign-ups, marketplace listings, shop items and reviews, reports you make and who you block |
-| Usage Data     | Product Interaction  | Only that you tapped Call or WhatsApp on a marketplace listing (`listing_enquiries`), for the seller's count and one review prompt      |
+| Apple category | Type                 | What it actually is                                                                                                                                                |
+| -------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Contact Info   | Name                 | `profiles.full_name`                                                                                                                                               |
+| Contact Info   | Email Address        | The sign-in address                                                                                                                                                |
+| Contact Info   | Phone Number         | Asked when founding or joining; so the committee can reach you. A marketplace listing carries the number its seller types                                          |
+| Contact Info   | Physical Address     | Your society and flat                                                                                                                                              |
+| Identifiers    | User ID              | `auth.users.id`                                                                                                                                                    |
+| Identifiers    | Device ID            | The push notification token, if you allow notifications; and the random per-install ID the app sends Expo when it checks for an update to itself (`EAS-Client-ID`) |
+| Financial Info | Other Financial Info | Contribution amounts and the UPI reference you type in                                                                                                             |
+| User Content   | Photos or Videos     | Bills, payment screenshots and marketplace listing photos                                                                                                          |
+| User Content   | Other User Content   | Suggestions, comments, announcements, votes, sign-ups, marketplace listings, shop items and reviews, reports you make and who you block                            |
+| Usage Data     | Product Interaction  | Only that you tapped Call or WhatsApp on a marketplace listing (`listing_enquiries`), for the seller's count and one review prompt                                 |
 
 Tick **App Functionality** as the purpose for every one of them, and nothing
 else. Do not tick Analytics: the app has no analytics.
+
+Apple takes one linked-or-not answer per data type, so Device ID is answered
+**linked** once, and that answer covers the Expo update ID too, even though
+nothing ties that ID to the account (see `data-collection.md`).
 
 ### Data Not Linked to You
 
 | Apple category | Type       | Why it is not linked                                                                                                                           |
 | -------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | Diagnostics    | Crash Data | Sentry, with `sendDefaultPii: false`, no replay, no traces, and a `beforeSend` that deletes the user object, cookies, bodies and query strings |
-| Identifiers    | Device ID  | The random per-install ID the app sends Expo when it checks for an update to itself (`EAS-Client-ID`); nothing ties it to the account          |
 
 ### Data Not Collected
 
 Health & Fitness, Location (both kinds), Sensitive Info, Contacts, Browsing
 History, Search History, Purchases, Payment Info, Audio Data, Gameplay
-Content, Customer Support, Advertising Data, Product Interaction, Other Usage
-Data.
+Content, Customer Support, Advertising Data, Other Usage Data.
 
 **Payment Info in particular is "not collected", and that is not a
 simplification**: there is no gateway in the app. It records that a UPI

@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { isFlatLabel } from './setup';
 
 /**
- * Input validation shared by the server actions, the REST API, the mobile app
- * and the WhatsApp bot. Anything that reaches the database passes through here
+ * Input validation shared by the server actions, the REST API and the mobile
+ * app. Anything that reaches the database passes through here
  * first, so a malformed payload fails the same way whichever door it came in.
  */
 
