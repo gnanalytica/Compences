@@ -49,6 +49,9 @@ export function useNotifications() {
       const { data } = await supabase
         .from('notifications')
         .select('id, community_id, kind, title, body, data, read_at, created_at')
+        // "Compences has an update" is for the lock screen; once here, the app
+        // is either updated or shows its own card on Home.
+        .neq('kind', 'app_update')
         .order('created_at', { ascending: false })
         .limit(100);
       return (data ?? []) as NotificationRow[];

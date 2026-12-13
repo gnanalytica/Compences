@@ -103,11 +103,15 @@ export default function PrivacyPage() {
           something, selling one item, looking for something or opening a shop; its title,
           description, price, category, up to five photos, the flat it is from, the phone number you
           give for it, and when you marked it sold or found — and the ratings and reviews you leave
-          on other members’ listings. If you report a listing, a review or a comment, we keep the
-          report: what it was about, the reason you picked and anything you added. If you block
-          another member, we keep who you blocked. When you sign up for an activity, organisers may
-          ask for details such as the type of performance, age group, experience and any special
-          requirements — share only what they need.
+          on other members’ listings. If you open a shop, the items in it — each one’s name, price,
+          details, photo and whether it is available today. When you tap Call or WhatsApp on someone
+          else’s listing, we note that you got in touch, by which of the two, and when; the seller
+          sees only how many neighbours got in touch, never who, and a few days later we may ask you
+          once how it went. If you report a listing, a review or a comment, we keep the report: what
+          it was about, the reason you picked and anything you added. If you block another member,
+          we keep who you blocked. When you sign up for an activity, organisers may ask for details
+          such as the type of performance, age group, experience and any special requirements —
+          share only what they need.
         </p>
         <p>
           <Strong>Money records.</Strong> Contributions to an event fund — the amount, the payment
@@ -133,8 +137,9 @@ export default function PrivacyPage() {
         </p>
         <p>
           <Strong>Mobile app.</Strong> If you allow notifications, we store a push-notification
-          token for your device, the platform (Android or iOS) and the app version, and the in-app
-          notifications we create for you.
+          token for your device, the platform (Android or iOS), the app version and build number,
+          and the in-app notifications we create for you. The build number tells us whether your
+          copy of the app is out of date, so we can let you know once when a newer one is out.
         </p>
         <p>
           <Strong>Activity records.</Strong> An audit trail of significant actions — for example who
@@ -240,8 +245,10 @@ export default function PrivacyPage() {
             <Strong>Expo</Strong> — building the mobile apps and delivering push notifications,
             which then pass through Apple Push Notification service on iPhone and Google’s Firebase
             Cloud Messaging on Android. They receive your device’s push token and the notification’s
-            title and text. We use Firebase only to deliver notifications — not Firebase Analytics
-            or any other tracking.
+            title and text. Expo also delivers updates to the app itself: when the app checks for
+            one, it sends Expo the app’s version and a random number made for that copy of the app,
+            which is not linked to your name, email or account. We use Firebase only to deliver
+            notifications — not Firebase Analytics or any other tracking.
           </li>
           <li>
             <Strong>Google</Strong> — if you choose to sign in with Google, and through Google Play,
