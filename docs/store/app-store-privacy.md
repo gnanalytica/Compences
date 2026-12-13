@@ -65,11 +65,8 @@ Generated, not hand-written. `ios.privacyManifests` in `apps/mobile/app.json`
 is the source; `npx expo prebuild --platform ios` writes
 `ios/Compences/PrivacyInfo.xcprivacy` from it.
 
-It should declare the same collected types as the label above. **It does
-not yet declare Product Interaction**, which went on the label on 13 December
-2026: add `NSPrivacyCollectedDataTypeProductInteraction` (linked, no
-tracking, App Functionality) before the next iOS build. Alongside the data
-types it lists the **required-reason APIs** used by the libraries in the binary. Apple does not
+It declares the same collected types as the label above, plus the
+**required-reason APIs** used by the libraries in the binary. Apple does not
 reliably read the manifests inside static CocoaPods, so the app's own manifest
 carries the union of theirs:
 
