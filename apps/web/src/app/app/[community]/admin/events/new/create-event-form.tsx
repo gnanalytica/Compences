@@ -250,8 +250,8 @@ export function CreateEventForm({
   return (
     <form ref={form} action={action} className="space-y-5">
       <input type="hidden" name="slug" value={slug} />
-      {/* The type's emoji still goes with the event for the WhatsApp bot's
-          messages. The app itself shows none. */}
+      {/* The type's emoji is still stored with the event. The app itself
+          shows none. */}
       <input type="hidden" name="emoji" value={emoji} />
 
       <Rail step={step} furthest={furthest} onPick={goTo} />

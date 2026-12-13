@@ -160,7 +160,7 @@ describe('the phone', () => {
  * card, a 🔔 for the bell, a 👍 on a vote — and every phone draws them
  * differently. Neither app shows any: an event wears its festival's colours
  * and line drawing, a control its line icon. The emoji still stored with
- * events and activities go only into the WhatsApp bot's messages.
+ * events and activities are kept as data, not shown.
  */
 describe('emoji', () => {
   const ROOTS = [
@@ -178,7 +178,7 @@ describe('emoji', () => {
 
   const EMOJI = /\p{Emoji_Presentation}|\uFE0F/u;
   // `{event.emoji}` as text, or `${event.emoji}` in a title or label. A hidden
-  // input carrying the stored one on to the bot is not showing it.
+  // input carrying the stored one through a save is not showing it.
   const SHOWN = /\.emoji\}|\$\{[^}]*\bemoji\b[^}]*\}/;
   const offenders = (pattern: RegExp) =>
     files.flatMap((file) =>

@@ -304,8 +304,8 @@ export const MCP_TOOLS: McpTool[] = [
     name: 'post_announcement',
     title: 'Post an announcement',
     description:
-      'Publishes a notice to the society. Residents see it immediately, including over ' +
-      'WhatsApp. Use sparingly and only when asked to — this reaches real people.',
+      'Publishes a notice to the society. Residents see it immediately. ' +
+      'Use sparingly and only when asked to — this reaches real people.',
     scope: 'announcements:write',
     inputSchema: {
       type: 'object',

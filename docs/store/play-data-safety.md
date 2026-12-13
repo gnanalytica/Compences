@@ -59,10 +59,10 @@ own definition says so; the Privacy Policy lists them anyway.
 
 ### Messages
 
-| Data type             | Collected | Required or optional | Purposes          | Note                                                                                   |
-| --------------------- | --------- | -------------------- | ----------------- | -------------------------------------------------------------------------------------- |
-| Other in-app messages | Yes       | Optional             | App functionality | Comments, suggestions and announcements you write; WhatsApp bot messages if you use it |
-| Emails, SMS or MMS    | No        | —                    | —                 | The app does not read your email or SMS                                                |
+| Data type             | Collected | Required or optional | Purposes          | Note                                              |
+| --------------------- | --------- | -------------------- | ----------------- | ------------------------------------------------- |
+| Other in-app messages | Yes       | Optional             | App functionality | Comments, suggestions and announcements you write |
+| Emails, SMS or MMS    | No        | —                    | —                 | The app does not read your email or SMS           |
 
 ### App activity
 

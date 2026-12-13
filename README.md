@@ -6,13 +6,12 @@ A platform for the events a residential community runs: Ganesh Chaturthi, a
 sports day, a cultural evening. Each one carries its own people, activities,
 checklist, fund and public ledger.
 
-One codebase, four surfaces:
+One codebase, three surfaces:
 
 | Surface       | What it is                                                        |
 | ------------- | ----------------------------------------------------------------- |
 | **Web**       | Next.js 16 app — resident portal and admin console                |
 | **Mobile**    | Expo / React Native — iOS and Android from the same source        |
-| **WhatsApp**  | A bot for the fund, notices, activities and your own tasks        |
 | **API & MCP** | REST for integrations, MCP so an AI assistant can use it as tools |
 
 Nobody joins by guessing a URL. An admin shares the **Society ID**; a resident
@@ -25,10 +24,10 @@ the committee already knows, an **invite code** skips the waiting step.
 
 ```
 apps/
-  web/        Next.js 16 (App Router) — UI, REST API, MCP server, WhatsApp webhook
+  web/        Next.js 16 (App Router) — UI, REST API, MCP server
   mobile/     Expo SDK 57 + expo-router — iOS, Android
 packages/
-  core/       Domain rules: roles, event maths, zod schemas, WhatsApp parsing
+  core/       Domain rules: roles, event maths, zod schemas
   supabase/   Typed Supabase clients + generated database types
   config/     Shared TypeScript config
 supabase/
@@ -56,7 +55,7 @@ Marketplace          what residents make, teach and sell each other —
 ### Where the rules actually live
 
 **In PostgreSQL.** Every table has row-level security; the web app, the mobile
-app, the API and the bot all go through it. The TypeScript in
+app and the API all go through it. The TypeScript in
 `packages/core/src/roles.ts` decides what to _show_ a user — it is not what
 stops them. That separation is tested rather than asserted: `supabase/tests`
 proves that
@@ -74,14 +73,12 @@ proves that
 - a marketplace listing shows the number its seller typed, never the private
   one on their profile, and nobody reviews their own listing.
 
-Two places bypass RLS on purpose, both server-side only:
+RLS is bypassed on purpose only server-side, for example:
 
 - **API-key requests** — there is no Supabase user behind an AI agent's key, so
   the service role is used and every query is scoped by hand. All of those
   queries live in one file, `apps/web/src/lib/api/resources.ts`, so the scoping
   cannot be forgotten piecemeal.
-- **The WhatsApp webhook** — a phone number is not a session. `lib/whatsapp/bot.ts`
-  resolves the sender to one society first and scopes everything to it.
 
 ---
 
@@ -172,39 +169,6 @@ never see it.
 `pnpm db:seed` fills a development project with a society mid-flight: a
 part-raised fund, a part-done checklist, approved spending with bills, and one
 expense waiting for you to approve.
-
----
-
-## WhatsApp
-
-Uses the [Meta WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api).
-Set `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET`
-and `WHATSAPP_VERIFY_TOKEN`, then point the webhook at:
-
-```
-https://<your-host>/api/webhooks/whatsapp
-```
-
-All four variables are required — with any of them missing the webhook returns
-503 rather than accepting requests it cannot verify. Every delivery's
-`X-Hub-Signature-256` is checked against the raw body before anything is read,
-and `whatsapp_messages.wa_message_id` is unique so Meta's retries cannot
-double-process a message.
-
-A resident links their number from **Settings → WhatsApp**: the app shows a
-code, they send `link ABC123` to the bot. After that:
-
-```
-events           what's coming up
-fund             how much is raised and spent
-contribute 2000  a link to chip in
-notices          latest announcements
-activities       what you can perform in
-volunteer        where help is needed
-tasks            what's assigned to you
-suggest <idea>   send it to the committee
-stop             opt out
-```
 
 ---
 

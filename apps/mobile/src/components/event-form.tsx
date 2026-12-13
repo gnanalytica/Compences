@@ -142,8 +142,8 @@ export function DetailsFields({
         valueId={details.eventType.id}
         valueLabel={details.eventType.label}
         onChange={(next) => {
-          // The type's emoji goes with the event for the WhatsApp bot's
-          // messages; the app itself shows none.
+          // The type's emoji is still stored with the event; the app itself
+          // shows none.
           const emoji = types?.find((item) => item.id === next.id)?.emoji;
           onChange({ ...details, eventType: next, emoji: emoji ?? details.emoji });
         }}

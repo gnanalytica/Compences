@@ -5,8 +5,8 @@
 # This is deliberately about wiring, not data: it runs against placeholder
 # Supabase credentials, so it asserts the things that must hold regardless —
 # health is up, the API rejects anonymous callers, the MCP endpoint speaks
-# JSON-RPC and refuses unauthenticated calls, and the WhatsApp webhook rejects
-# an unsigned body.
+# JSON-RPC and refuses unauthenticated calls, and push dispatch refuses a caller
+# without its secret.
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
@@ -109,6 +109,11 @@ echo "▸ routes that no longer exist are gone, not quietly serving"
 for path in /api/v1/requests /api/v1/visitors /api/v1/invoices /api/v1/amenities; do
   check "GET $path is 404" 404 "$(status "$BASE$path")"
 done
+# The WhatsApp bot was removed on 13 December 2026 (1214.0100); its webhook
+# must not answer, signed or not.
+check "POST /api/webhooks/whatsapp is 404" 404 \
+  "$(status -X POST -H 'Content-Type: application/json' -d '{"object":"x"}' "$BASE/api/webhooks/whatsapp")"
+check "GET /api/webhooks/whatsapp is 404" 404 "$(status "$BASE/api/webhooks/whatsapp")"
 
 echo "▸ MCP"
 check "GET /api/mcp is 405 (POST-only transport)" 405 "$(status "$BASE/api/mcp")"
@@ -118,18 +123,6 @@ check "unauthenticated initialize is 401" 401 \
 contains "MCP errors are JSON-RPC shaped" '"jsonrpc":"2.0"' \
   "$(curl -s -X POST -H 'Content-Type: application/json' \
       -d '{"jsonrpc":"2.0","id":1,"method":"initialize"}' "$BASE/api/mcp")"
-
-echo "▸ WhatsApp webhook"
-# Unconfigured in this environment, so 503 is correct; with credentials set it
-# must be 403 for an unsigned body. Either proves it never accepts one.
-WA_POST=$(status -X POST -H 'Content-Type: application/json' -d '{"object":"x"}' "$BASE/api/webhooks/whatsapp")
-if [ "$WA_POST" = "503" ] || [ "$WA_POST" = "403" ]; then
-  printf '  \033[32m✓\033[0m unsigned webhook body is never accepted (%s)\n' "$WA_POST"
-  pass=$((pass + 1))
-else
-  printf '  \033[31m✗\033[0m unsigned webhook body returned %s\n' "$WA_POST"
-  fail=$((fail + 1))
-fi
 
 echo "▸ Push dispatch"
 # Same rule: 503 without a configured secret, 401 with one but a missing or

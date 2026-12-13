@@ -125,9 +125,9 @@ describe('what the drawn scenes claim', () => {
     }
   });
 
-  it('draws no WhatsApp surface, because the bot is still in beta', () => {
-    // The bot works, but it is not shipped, and a demo that puts a beta
-    // surface beside finished ones is making a promise on its behalf.
+  it('draws no WhatsApp surface, because there is no WhatsApp bot', () => {
+    // The bot was never shipped and was removed on 13 December 2026, and a
+    // demo that drew it would be making a promise the product cannot keep.
     //
     // Checked by looking for what it takes to *draw* WhatsApp rather than for
     // the word: the comments that say why the scene was removed mention it by

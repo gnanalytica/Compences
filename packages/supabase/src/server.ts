@@ -46,7 +46,7 @@ export function createServerSupabase(cookieStore: CookieStore) {
 /**
  * Service-role client. Bypasses RLS completely, so every caller is responsible
  * for its own authorisation checks. Only reach for this where there is no user
- * session to act on behalf of — the WhatsApp webhook and API-key requests.
+ * session to act on behalf of — API-key requests, for example.
  */
 export function createAdminSupabase() {
   const { url } = readSupabaseEnv();

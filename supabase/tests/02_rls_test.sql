@@ -2327,11 +2327,11 @@ select test.eq(
 reset role;
 
 -- The roles that do the work keep it. service_role matters on its own: the
--- WhatsApp bot and the v1 API call these with it, and a revoke that took PUBLIC
--- and its grant together would break both silently.
+-- v1 API calls these with it, and a revoke that took PUBLIC and its grant
+-- together would break it silently.
 select test.ok(
   has_function_privilege('service_role', 'public.review_contribution(uuid,boolean,text,text,numeric)', 'EXECUTE'),
-  'the WhatsApp bot and the API keep their door');
+  'the API keeps its door');
 select test.ok(
   has_function_privilege('authenticated', 'public.society_people(uuid)', 'EXECUTE'),
   'and a signed-in member can still read the directory');
@@ -3293,6 +3293,49 @@ select test.ok(
 select test.ok(
   (select count(*) from public.polls) >= 0,
   'and the polls half of 0870 still answers');
+
+-- ---------------------------------------------------------------------------
+-- The bot nobody used
+-- ---------------------------------------------------------------------------
+-- 0912.0900 built a WhatsApp bot: a number linked to an account by a short
+-- code, and every message in and out logged. Meta's webhook was never pointed
+-- at it, so all three tables held nothing when 1214.0100 dropped them.
+--
+-- Asserted by absence, the same way as the vote above: bringing the tables
+-- back without a bot to fill them fails here. What WhatsApp still means in
+-- the product — a society's or an event's group link, a listing's WhatsApp
+-- button — is checked below only to prove the drop took nothing with it.
+reset role;
+select test.eq(
+  (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relname in ('whatsapp_links', 'whatsapp_link_codes', 'whatsapp_messages')),
+  0::bigint, 'the WhatsApp bot tables are gone');
+select test.eq(
+  (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = 'create_whatsapp_link_code'),
+  0::bigint, 'and so is the function that issued link codes');
+select test.ok(
+  exists (select 1 from pg_enum e join pg_type t on t.oid = e.enumtypid
+           join pg_namespace n on n.oid = t.typnamespace
+           where n.nspname = 'public' and t.typname = 'origin_channel'
+             and e.enumlabel = 'whatsapp'),
+  'while origin_channel keeps its whatsapp value, because an enum value cannot be dropped in place');
+select test.ok(
+  exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'app' and p.proname = 'random_code'),
+  'and app.random_code stays, because join codes use it');
+select test.ok(
+  exists (select 1 from information_schema.columns
+           where table_schema = 'public' and table_name = 'communities'
+             and column_name = 'whatsapp_group_url')
+  and exists (select 1 from information_schema.columns
+           where table_schema = 'public' and table_name = 'events'
+             and column_name = 'whatsapp_group_url')
+  and exists (select 1 from information_schema.columns
+           where table_schema = 'public' and table_name = 'listings'
+             and column_name = 'on_whatsapp'),
+  'and the group links and the marketplace WhatsApp button are untouched');
 
 -- ---------------------------------------------------------------------------
 -- A policy name that lies is worse than no name

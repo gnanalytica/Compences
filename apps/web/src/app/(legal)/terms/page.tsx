@@ -9,7 +9,7 @@ import { LEGAL } from '@/lib/legal';
 export const metadata: Metadata = {
   title: 'Terms & Conditions',
   description:
-    'The terms for using Compences to plan community events, run funds and keep a public ledger — on the web, mobile, WhatsApp and the API.',
+    'The terms for using Compences to plan community events, run funds and keep a public ledger — on the web, mobile and the API.',
 };
 
 const SECTIONS = [
@@ -20,7 +20,7 @@ const SECTIONS = [
   { id: 'money', title: 'Funds, contributions and expenses' },
   { id: 'acceptable-use', title: 'Acceptable use' },
   { id: 'your-content', title: 'Your content' },
-  { id: 'third-parties', title: 'WhatsApp, API and other services' },
+  { id: 'third-parties', title: 'API and other services' },
   { id: 'availability', title: 'Availability and changes' },
   { id: 'termination', title: 'Suspension and termination' },
   { id: 'disclaimers', title: 'Disclaimers' },
@@ -52,8 +52,8 @@ export default function TermsPage() {
         <p>
           {LEGAL.product} is operated by <Strong>{LEGAL.operator}</Strong> (“we”, “us”). These terms
           are an agreement between you and us. By creating an account, signing in, or using the
-          website, mobile apps, WhatsApp bot or API, you accept them. If you do not agree, do not
-          use {LEGAL.product}.
+          website, mobile apps or API, you accept them. If you do not agree, do not use{' '}
+          {LEGAL.product}.
         </p>
         <p>
           {LEGAL.product} was previously called {LEGAL.formerName}. Only the name changed: these
@@ -65,8 +65,8 @@ export default function TermsPage() {
         <p>
           {LEGAL.product} gives residential communities a shared place to plan events — with
           members, announcements, checklists, activities, volunteer roles, polls, event funds and a
-          ledger of approved spending. It is available on the web, on Android and iOS, over
-          WhatsApp, and through an API that other software, including AI assistants, can use.
+          ledger of approved spending. It is available on the web, on Android and iOS, and through
+          an API that other software, including AI assistants, can use.
         </p>
       </LegalSection>
 
@@ -199,7 +199,7 @@ export default function TermsPage() {
             try to access communities or data you are not authorised to see, or probe, disrupt or
             overload the service;
           </li>
-          <li>send spam through the WhatsApp bot, notifications or the API; or</li>
+          <li>send spam through notifications or the API; or</li>
           <li>use {LEGAL.product} in breach of any applicable law.</li>
         </LegalList>
         <p>
@@ -223,12 +223,8 @@ export default function TermsPage() {
         </p>
       </LegalSection>
 
-      <LegalSection id="third-parties" title="WhatsApp, API and other services">
+      <LegalSection id="third-parties" title="API and other services">
         <LegalList>
-          <li>
-            The WhatsApp bot runs on Meta’s WhatsApp Business Platform. Using it means you also
-            follow WhatsApp’s terms. You can stop bot messages at any time by sending STOP.
-          </li>
           <li>
             Signing in with Google or Apple is subject to their terms. Push notifications are
             delivered through Expo, Apple Push Notification service and Google’s Firebase Cloud

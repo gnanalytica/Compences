@@ -134,7 +134,7 @@ describe('the event page', () => {
   });
 
   it('still lands old ?tab= links on their section', () => {
-    // The WhatsApp bot has sent a great many of them.
+    // Links shared before the sections replaced the tabs still carry them.
     expect(read('web', 'src', 'components', 'section-bar.tsx')).toContain(".get('tab')");
     expect(read('mobile', 'src', 'components', 'section-scroll.tsx')).toContain('id === initial');
   });
