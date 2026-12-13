@@ -103,11 +103,15 @@ export default function PrivacyPage() {
           something, selling one item, looking for something or opening a shop; its title,
           description, price, category, up to five photos, the flat it is from, the phone number you
           give for it, and when you marked it sold or found — and the ratings and reviews you leave
-          on other members’ listings. If you report a listing, a review or a comment, we keep the
-          report: what it was about, the reason you picked and anything you added. If you block
-          another member, we keep who you blocked. When you sign up for an activity, organisers may
-          ask for details such as the type of performance, age group, experience and any special
-          requirements — share only what they need.
+          on other members’ listings. If you open a shop, the items in it — each one’s name, price,
+          details, photo and whether it is available today. When you tap Call or WhatsApp on someone
+          else’s listing, we note that you got in touch, by which of the two, and when; the seller
+          sees only how many neighbours got in touch, never who, and a few days later we may ask you
+          once how it went. If you report a listing, a review or a comment, we keep the report: what
+          it was about, the reason you picked and anything you added. If you block another member,
+          we keep who you blocked. When you sign up for an activity, organisers may ask for details
+          such as the type of performance, age group, experience and any special requirements —
+          share only what they need.
         </p>
         <p>
           <Strong>Money records.</Strong> Contributions to an event fund — the amount, the payment
