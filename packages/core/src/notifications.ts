@@ -14,6 +14,8 @@ export type NotificationData = {
 
 /** Where a notification opens on the website. */
 export function notificationWebPath(data: NotificationData | null | undefined): string {
+  // About the phone app, not a society: nothing to open on the website.
+  if (data?.screen === 'app_update') return '/app';
   const slug = data?.community_slug;
   if (!slug) return '/app';
   const base = `/app/${slug}`;
@@ -87,6 +89,9 @@ export function notificationAppRoute(data: NotificationData | null | undefined):
       return '/admin/reports';
     case 'join':
       return '/join';
+    // A newer build is in the store (1213.0200).
+    case 'app_update':
+      return '/update';
     default:
       return '/(tabs)';
   }
@@ -125,6 +130,28 @@ export function buildPushMessages(
     channelId: 'default',
     priority: 'high',
   }));
+}
+
+export type PushDevice = {
+  token: string;
+  platform: string;
+  native_build: number | null;
+};
+
+/**
+ * The phones a notification goes to. Most go to every phone a person has; an
+ * 'app_update' note (1213.0200) goes only to their phones on that platform
+ * still running an older build, so an updated phone is not told to update
+ * because an old tablet is behind. A phone that never said which build it runs
+ * counts as behind.
+ */
+export function pushTokensFor(data: NotificationData | null | undefined, devices: PushDevice[]): string[] {
+  if (data?.screen !== 'app_update') return devices.map((device) => device.token);
+  const build = typeof data.build === 'number' ? data.build : Number(data.build);
+  if (!Number.isFinite(build)) return [];
+  return devices
+    .filter((device) => device.platform === data.platform && (device.native_build ?? 0) < build)
+    .map((device) => device.token);
 }
 
 /** Expo accepts at most 100 messages per request. */

@@ -14,6 +14,8 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { AuthProvider, useAuth } from '../src/lib/auth';
 import { usePushRegistration } from '../src/lib/use-push-registration';
 import { usePushTapHandler } from '../src/lib/notifications';
+import { useOverTheAirUpdates } from '../src/lib/app-release';
+import { UpdateGate } from '../src/components/update-notice';
 import { useTheme } from '../src/lib/use-theme';
 import { initErrorReporting } from '../src/lib/observability';
 import { applySavedAppearance } from '../src/lib/appearance';
@@ -43,6 +45,8 @@ function RootStack() {
   usePushRegistration(user?.id ?? null);
   // A tapped push opens its screen once there is a signed-in member to show it to.
   usePushTapHandler(!loading && Boolean(user) && memberships.length > 0);
+  // Over-the-air updates, looked for again when the app comes back to the front.
+  useOverTheAirUpdates();
 
   return (
     <>
@@ -119,7 +123,10 @@ function RootStack() {
         <Stack.Screen name="delete-account" options={{ title: 'Delete account' }} />
         <Stack.Screen name="admin/event/new" options={{ title: 'New event' }} />
         <Stack.Screen name="admin/event/[slug]" options={{ title: 'Manage event' }} />
+        <Stack.Screen name="update" options={{ title: 'App update' }} />
       </Stack>
+      {/* Over everything, signed in or not, only when this build no longer works. */}
+      <UpdateGate />
     </>
   );
 }

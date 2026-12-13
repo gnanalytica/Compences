@@ -336,6 +336,29 @@ export type Database = {
           }
         ]
       }
+      app_releases: {
+        Row: {
+          platform: string
+          latest_build: number
+          minimum_build: number
+          updated_at: string
+        }
+        Insert: {
+          platform: string
+          latest_build: number
+          minimum_build?: number
+          updated_at?: string
+        }
+        Update: {
+          platform?: string
+          latest_build?: number
+          minimum_build?: number
+          updated_at?: string
+        }
+        Relationships: [
+
+        ]
+      }
       apple_refresh_tokens: {
         Row: {
           user_id: string
@@ -1202,6 +1225,7 @@ export type Database = {
           app_version: string | null
           last_seen_at: string
           created_at: string
+          native_build: number | null
         }
         Insert: {
           id?: string
@@ -1211,6 +1235,7 @@ export type Database = {
           app_version?: string | null
           last_seen_at?: string
           created_at?: string
+          native_build?: number | null
         }
         Update: {
           id?: string
@@ -1220,6 +1245,7 @@ export type Database = {
           app_version?: string | null
           last_seen_at?: string
           created_at?: string
+          native_build?: number | null
         }
         Relationships: [
           {
@@ -3584,6 +3610,15 @@ export type Database = {
         role: Database["public"]["Enums"]["member_role"] | null
         unit_id: string | null
       }[]
+      }
+      register_push_token: {
+        Args: {
+        p_token: string
+        p_platform: string
+        p_app_version: string
+        p_native_build: number
+      }
+        Returns: undefined
       }
       reports_to_review: {
         Args: {
