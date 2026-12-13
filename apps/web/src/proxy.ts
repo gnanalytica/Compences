@@ -37,6 +37,9 @@ const PUBLIC_PATHS = [
   '/api/v1',
   '/api/mcp',
   '/api/health',
+  // Field Companion, the WhatsApp assistant. No session: every request is
+  // signed with the society's link secret (src/lib/fc/handler.ts).
+  '/api/fc',
   // Android App Links verification. public/.well-known/assetlinks.json lists
   // the EAS signing key's SHA-256; after the first Google Play upload, append
   // the Play App Signing certificate's fingerprint too, or links from Play
