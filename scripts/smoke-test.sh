@@ -109,7 +109,7 @@ echo "▸ routes that no longer exist are gone, not quietly serving"
 for path in /api/v1/requests /api/v1/visitors /api/v1/invoices /api/v1/amenities; do
   check "GET $path is 404" 404 "$(status "$BASE$path")"
 done
-# The WhatsApp bot was removed on 13 December 2026 (1213.0200); its webhook
+# The WhatsApp bot was removed on 13 December 2026 (1214.0100); its webhook
 # must not answer, signed or not.
 check "POST /api/webhooks/whatsapp is 404" 404 \
   "$(status -X POST -H 'Content-Type: application/json' -d '{"object":"x"}' "$BASE/api/webhooks/whatsapp")"

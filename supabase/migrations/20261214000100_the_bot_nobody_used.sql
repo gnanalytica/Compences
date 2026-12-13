@@ -1,5 +1,5 @@
 -- ============================================================================
--- Compences · 1213.0200 · The bot nobody used
+-- Compences · 1214.0100 · The bot nobody used
 -- ----------------------------------------------------------------------------
 -- 0912.0900 built a WhatsApp bot. A resident generated a short code in the
 -- app, sent `link ABC123` to the society's number, and from then on could ask

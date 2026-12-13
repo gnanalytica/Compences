@@ -3299,7 +3299,7 @@ select test.ok(
 -- ---------------------------------------------------------------------------
 -- 0912.0900 built a WhatsApp bot: a number linked to an account by a short
 -- code, and every message in and out logged. Meta's webhook was never pointed
--- at it, so all three tables held nothing when 1213.0200 dropped them.
+-- at it, so all three tables held nothing when 1214.0100 dropped them.
 --
 -- Asserted by absence, the same way as the vote above: bringing the tables
 -- back without a bot to fill them fails here. What WhatsApp still means in
