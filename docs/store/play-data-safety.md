@@ -79,14 +79,14 @@ own definition says so; the Privacy Policy lists them anyway.
 | Data type                  | Collected | Required or optional | Purposes                                                                                        | Note                                                                                                                              |
 | -------------------------- | --------- | -------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | Crash logs                 | Yes       | Optional             | App functionality, **Analytics** (Google's definition of Analytics includes diagnosing crashes) | Sentry, only when a DSN is configured. **Answer "Data is not linked to your identity"** — see the scrubbing in `observability.ts` |
-| Diagnostics                | Yes       | Optional             | App functionality                                                                               | The app version sent with a push token, and nothing else                                                                          |
+| Diagnostics                | Yes       | Optional             | App functionality                                                                               | The app version and build number sent with a push token, and nothing else                                                         |
 | Other app performance data | No        | —                    | —                                                                                               | No traces; `tracesSampleRate: 0`                                                                                                  |
 
 ### Device or other IDs
 
-| Data type           | Collected | Required or optional | Purposes          | Note                                                                |
-| ------------------- | --------- | -------------------- | ----------------- | ------------------------------------------------------------------- |
-| Device or other IDs | Yes       | Optional             | App functionality | The push notification token, stored only if you allow notifications |
+| Data type           | Collected | Required or optional | Purposes          | Note                                                                                                                                                                                                     |
+| ------------------- | --------- | -------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Device or other IDs | Yes       | Required             | App functionality | The push notification token, stored only if you allow notifications; and the random per-install ID the app sends Expo when it checks for an update to itself (`EAS-Client-ID`), not tied to your account |
 
 ### Everything else: No
 

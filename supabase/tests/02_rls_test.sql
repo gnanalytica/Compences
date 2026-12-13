@@ -5361,3 +5361,123 @@ select test.ok(
   and not has_function_privilege('anon', 'public.record_listing_enquiry(uuid, text)', 'EXECUTE')
   and not has_function_privilege('anon', 'public.listing_enquiry_counts(uuid[])', 'EXECUTE'),
   'nobody signed out reaches enquiries or shop items');
+
+-- ---------------------------------------------------------------------------
+-- 1213.0200: telling old apps there is a new one
+-- ---------------------------------------------------------------------------
+select test.act_anon();
+select test.eq(
+  (select latest_build from public.app_releases where platform = 'android'),
+  13, 'anyone, signed in or not, can read what is in the stores');
+select test.raises(
+  $q$update public.app_releases set latest_build = 99 where platform = 'android'$q$,
+  'but nobody signed out can change it');
+reset role;
+select test.act_as('11111111-1111-4111-8111-111111111111');
+select test.raises(
+  $q$update public.app_releases set minimum_build = 13 where platform = 'android'$q$,
+  'a member cannot raise the oldest build that works');
+select test.raises(
+  $q$insert into public.app_releases (platform, latest_build) values ('ios', 9)
+     on conflict (platform) do update set latest_build = 9$q$,
+  'nor can a member, even the committee');
+reset role;
+select test.eq(
+  (select minimum_build from public.app_releases where platform = 'android'),
+  0, 'so every build still works');
+select test.raises(
+  $q$update public.app_releases set minimum_build = 20 where platform = 'android'$q$,
+  'the oldest build that works cannot be newer than the newest');
+
+-- Phones: Asha's Android is behind and Hana's is current; Bala has an old
+-- phone that never said which build it runs and a current iPhone; Ismail is
+-- only on iOS.
+delete from public.device_push_tokens;
+insert into public.device_push_tokens (user_id, token, platform, native_build) values
+  ('11111111-1111-4111-8111-111111111111', 'ExponentPushToken[asha-android]', 'android', 12),
+  ('88888888-8888-4888-8888-888888888888', 'ExponentPushToken[hana-android]', 'android', 14),
+  ('22222222-2222-4222-8222-222222222222', 'ExponentPushToken[bala-old]', 'android', null),
+  ('22222222-2222-4222-8222-222222222222', 'ExponentPushToken[bala-iphone]', 'ios', 5),
+  ('b9b9b9b9-b9b9-4b9b-8b9b-b9b9b9b9b9b9', 'ExponentPushToken[ismail-iphone]', 'ios', 4);
+update public.app_releases set latest_build = 14 where platform = 'android';
+update public.app_releases set latest_build = 5 where platform = 'ios';
+delete from public.notifications;
+select set_config('request.jwt.claims', '', false);
+
+select test.eq(app.send_update_push('android'), 2,
+  'an Android release tells the two people with an Android phone that is behind');
+select test.eq(
+  (select string_agg(user_id::text, ',' order by user_id) from public.notifications where kind = 'app_update'),
+  '11111111-1111-4111-8111-111111111111,22222222-2222-4222-8222-222222222222',
+  'Asha (build 12) and Bala (build unknown), not Hana, who is current');
+select test.ok(
+  (select bool_and(read_at is not null and community_id is null
+                   and data ->> 'screen' = 'app_update'
+                   and data ->> 'platform' = 'android'
+                   and (data ->> 'build')::int = 14
+                   and body like '%Google Play%')
+     from public.notifications where kind = 'app_update'),
+  'the note is not tied to a society, names the store and the build, and does not add to the unread count');
+select test.eq(app.send_update_push('android'), 0, 'running it again tells nobody twice');
+
+select test.eq(app.send_update_push('ios'), 1,
+  'an iOS release tells only Ismail; Bala''s iPhone is current');
+select test.ok(
+  (select body like '%App Store%' from public.notifications
+    where kind = 'app_update' and data ->> 'platform' = 'ios'),
+  'and names the App Store');
+
+update public.app_releases set latest_build = 15 where platform = 'android';
+select test.eq(app.send_update_push('android'), 3,
+  'the next Android release tells everyone behind again, Hana included');
+
+select test.raises($q$select app.send_update_push('web')$q$, 'only the two stores have releases');
+select test.act_as('11111111-1111-4111-8111-111111111111');
+select test.raises($q$select app.send_update_push('android')$q$, 'a member cannot send it, not even the committee');
+reset role;
+select test.ok(
+  has_function_privilege('service_role', 'app.send_update_push(text)', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'app.send_update_push(text)', 'EXECUTE')
+  and not has_function_privilege('anon', 'app.send_update_push(text)', 'EXECUTE'),
+  'only the service role sends it');
+
+select test.act_as('11111111-1111-4111-8111-111111111111');
+select test.raises(
+  $q$update public.device_push_tokens set native_build = 0 where token = 'ExponentPushToken[asha-android]'$q$,
+  'a build number is a positive number');
+update public.device_push_tokens set native_build = 15 where token = 'ExponentPushToken[asha-android]';
+reset role;
+select test.eq(
+  (select native_build from public.device_push_tokens where token = 'ExponentPushToken[asha-android]'),
+  15, 'a phone records its own build');
+delete from public.device_push_tokens;
+delete from public.notifications;
+
+-- Registering a phone through register_push_token.
+delete from public.device_push_tokens;
+select test.act_as('11111111-1111-4111-8111-111111111111');
+select public.register_push_token('ExponentPushToken[shared-phone]', 'android', '1.0.0', 14);
+reset role;
+select test.eq(
+  (select user_id::text || '/' || native_build from public.device_push_tokens where token = 'ExponentPushToken[shared-phone]'),
+  '11111111-1111-4111-8111-111111111111/14', 'a phone registers with its build');
+select test.act_as('88888888-8888-4888-8888-888888888888');
+select public.register_push_token('ExponentPushToken[shared-phone]', 'android', '1.0.0', 15);
+reset role;
+select test.eq(
+  (select user_id::text || '/' || native_build from public.device_push_tokens where token = 'ExponentPushToken[shared-phone]'),
+  '88888888-8888-4888-8888-888888888888/15',
+  'when someone else signs in on that phone, it is theirs now, with its new build');
+select test.eq((select count(*)::int from public.device_push_tokens), 1, 'still one row for one phone');
+select test.act_as('88888888-8888-4888-8888-888888888888');
+select public.register_push_token('ExponentPushToken[dev-phone]', 'ios', '1.0.0', null);
+select test.raises($q$select public.register_push_token('not-a-token', 'ios', '1.0.0', 4)$q$, 'only real push tokens');
+select test.raises($q$select public.register_push_token('ExponentPushToken[x]', 'web', '1.0.0', 4)$q$, 'only phones');
+reset role;
+select test.ok(
+  (select native_build is null from public.device_push_tokens where token = 'ExponentPushToken[dev-phone]'),
+  'a build that does not say which it is records none');
+select test.act_anon();
+select test.raises($q$select public.register_push_token('ExponentPushToken[y]', 'ios', '1.0.0', 4)$q$, 'nobody signed out registers a phone');
+reset role;
+delete from public.device_push_tokens;

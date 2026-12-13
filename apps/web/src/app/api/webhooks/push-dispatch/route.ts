@@ -2,8 +2,10 @@ import { timingSafeEqual } from 'node:crypto';
 import {
   buildPushMessages,
   chunk,
+  pushTokensFor,
   type ExpoPushMessage,
   type NotificationData,
+  type PushDevice,
 } from '@compences/core';
 import { createAdminSupabase } from '@compences/supabase/server';
 
@@ -39,6 +41,35 @@ function secretMatches(given: string | null, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+type AdminClient = ReturnType<typeof createAdminSupabase>;
+
+/**
+ * Everyone's phones, with the platform and build of each. Should the web app
+ * go live before migration 20261213000200 has (the two deploy separately), the
+ * build column is missing: fall back to the tokens alone, which is all any
+ * other notification needs. Null only if the tokens cannot be read at all.
+ */
+async function devicesFor(
+  db: AdminClient,
+  userIds: string[],
+): Promise<(PushDevice & { user_id: string })[] | null> {
+  const full = await db
+    .from('device_push_tokens')
+    .select('user_id, token, platform, native_build')
+    .in('user_id', userIds);
+  if (!full.error) return full.data ?? [];
+  console.error('[push] could not read devices with builds', full.error);
+  const plain = await db
+    .from('device_push_tokens')
+    .select('user_id, token, platform')
+    .in('user_id', userIds);
+  if (plain.error) {
+    console.error('[push] could not read devices', plain.error);
+    return null;
+  }
+  return (plain.data ?? []).map((device) => ({ ...device, native_build: null }));
+}
+
 export async function POST(request: Request) {
   const expected = process.env.NOTIFICATIONS_DISPATCH_SECRET;
   if (!expected) return new Response('Push dispatch is not configured', { status: 503 });
@@ -48,20 +79,36 @@ export async function POST(request: Request) {
 
   const db = createAdminSupabase();
 
-  // 1. Pick candidates, then claim only those still unsent.
+  // 1. Pick candidates, then claim only those still unsent. Society news goes
+  // first; "there is an update" notes (1213.0200) fill whatever room is left,
+  // so a release announced to everyone never holds up a payment or a visitor.
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-  const { data: candidates, error: candidateError } = await db
+  const { data: urgent, error: candidateError } = await db
     .from('notifications')
     .select('id')
     .is('pushed_at', null)
     .gt('created_at', since)
+    .neq('kind', 'app_update')
     .order('created_at')
     .limit(CLAIM_LIMIT);
   if (candidateError) {
     console.error('[push] could not read notifications', candidateError);
     return Response.json({ error: 'read_failed' }, { status: 500 });
   }
-  if (!candidates?.length) return Response.json({ claimed: 0, sent: 0, errors: 0 });
+  let candidates = urgent ?? [];
+  if (candidates.length < CLAIM_LIMIT) {
+    const { data: updates, error: updateError } = await db
+      .from('notifications')
+      .select('id')
+      .is('pushed_at', null)
+      .gt('created_at', since)
+      .eq('kind', 'app_update')
+      .order('created_at')
+      .limit(CLAIM_LIMIT - candidates.length);
+    if (updateError) console.error('[push] could not read update notes', updateError);
+    else candidates = [...candidates, ...(updates ?? [])];
+  }
+  if (!candidates.length) return Response.json({ claimed: 0, sent: 0, errors: 0 });
 
   const { data: claimed, error: claimError } = await db
     .from('notifications')
@@ -80,13 +127,22 @@ export async function POST(request: Request) {
 
   // 2. Devices for everyone we are notifying.
   const userIds = [...new Set(claimed.map((row) => row.user_id))];
-  const { data: devices } = await db
-    .from('device_push_tokens')
-    .select('user_id, token')
-    .in('user_id', userIds);
-  const tokensByUser = new Map<string, string[]>();
-  for (const device of devices ?? []) {
-    tokensByUser.set(device.user_id, [...(tokensByUser.get(device.user_id) ?? []), device.token]);
+  const devices = await devicesFor(db, userIds);
+  if (!devices) {
+    // Without devices every row would be marked "no devices" and never tried
+    // again. Hand the claim back for the next call or the five-minute sweep.
+    await db
+      .from('notifications')
+      .update({ pushed_at: null })
+      .in(
+        'id',
+        claimed.map((row) => row.id),
+      );
+    return Response.json({ error: 'devices_failed' }, { status: 500 });
+  }
+  const devicesByUser = new Map<string, PushDevice[]>();
+  for (const device of devices) {
+    devicesByUser.set(device.user_id, [...(devicesByUser.get(device.user_id) ?? []), device]);
   }
 
   // 3. Build messages, remembering which notification each came from.
@@ -94,14 +150,11 @@ export async function POST(request: Request) {
   const origin: string[] = [];
   const noDevices: string[] = [];
   for (const row of claimed) {
+    const data = (row.data ?? null) as NotificationData | null;
+    // Most notes go to every phone; an update note only to the phones behind.
     const built = buildPushMessages(
-      {
-        id: row.id,
-        title: row.title,
-        body: row.body,
-        data: (row.data ?? null) as NotificationData | null,
-      },
-      tokensByUser.get(row.user_id) ?? [],
+      { id: row.id, title: row.title, body: row.body, data },
+      pushTokensFor(data, devicesByUser.get(row.user_id) ?? []),
     );
     if (built.length === 0) noDevices.push(row.id);
     for (const message of built) {

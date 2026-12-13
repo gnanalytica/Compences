@@ -12,6 +12,7 @@ export type { InboundMessage } from './whatsapp/webhook';
 export * from './payments';
 export * from './setup';
 export * from './notifications';
+export * from './app-release';
 export * from './copy';
 export * from './festivals';
 export * from './motifs';

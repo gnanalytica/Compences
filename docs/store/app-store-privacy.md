@@ -43,6 +43,7 @@ else. Do not tick Analytics: the app has no analytics.
 | Apple category | Type       | Why it is not linked                                                                                                                           |
 | -------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | Diagnostics    | Crash Data | Sentry, with `sendDefaultPii: false`, no replay, no traces, and a `beforeSend` that deletes the user object, cookies, bodies and query strings |
+| Identifiers    | Device ID  | The random per-install ID the app sends Expo when it checks for an update to itself (`EAS-Client-ID`); nothing ties it to the account          |
 
 ### Data Not Collected
 

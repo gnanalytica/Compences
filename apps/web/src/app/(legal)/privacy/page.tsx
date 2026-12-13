@@ -142,8 +142,9 @@ export default function PrivacyPage() {
         </p>
         <p>
           <Strong>Mobile app.</Strong> If you allow notifications, we store a push-notification
-          token for your device, the platform (Android or iOS) and the app version, and the in-app
-          notifications we create for you.
+          token for your device, the platform (Android or iOS), the app version and build number,
+          and the in-app notifications we create for you. The build number tells us whether your
+          copy of the app is out of date, so we can let you know once when a newer one is out.
         </p>
         <p>
           <Strong>Activity records.</Strong> An audit trail of significant actions — for example who
@@ -249,8 +250,10 @@ export default function PrivacyPage() {
             <Strong>Expo</Strong> — building the mobile apps and delivering push notifications,
             which then pass through Apple Push Notification service on iPhone and Google’s Firebase
             Cloud Messaging on Android. They receive your device’s push token and the notification’s
-            title and text. We use Firebase only to deliver notifications — not Firebase Analytics
-            or any other tracking.
+            title and text. Expo also delivers updates to the app itself: when the app checks for
+            one, it sends Expo the app’s version and a random number made for that copy of the app,
+            which is not linked to your name, email or account. We use Firebase only to deliver
+            notifications — not Firebase Analytics or any other tracking.
           </li>
           <li>
             <Strong>Meta (WhatsApp Business Platform)</Strong> — carrying messages between you and
