@@ -1,0 +1,93 @@
+-- ============================================================================
+-- Compences · Propalance unit ids test suite
+-- ----------------------------------------------------------------------------
+-- Proves what 1214.0500 promises:
+--
+--   · any number of flats may have no Propalance id
+--   · an id names one flat in a society, but two societies may share one
+--   · fc_flats answers the linked society's flats, ids only where set, in a
+--     stable order, and nothing for a society that is not linked
+--   · only the service role can call fc_flats
+-- ============================================================================
+reset role;
+
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('f5000000-0000-4000-8000-000000000001', 'dir-asha@example.com', '{"full_name":"Asha Iyer"}');
+
+insert into public.communities (id, slug, join_code, name, created_by) values
+  ('f6000000-0000-4000-8000-000000000001', 'dir-one', 'DIRONE1', 'Directory One',
+   'f5000000-0000-4000-8000-000000000001'),
+  ('f6000000-0000-4000-8000-000000000002', 'dir-two', 'DIRTWO2', 'Directory Two',
+   'f5000000-0000-4000-8000-000000000001');
+
+-- Asha founded both, so she is on the committee of each.
+insert into public.fc_links (community_id, fc_link_id, fc_org_name) values
+  ('f6000000-0000-4000-8000-000000000001', 'f8000000-0000-4000-8000-000000000001', 'Builder Org');
+
+insert into public.units (id, community_id, block, number, propalance_unit_id) values
+  ('f9000000-0000-4000-8000-000000000003', 'f6000000-0000-4000-8000-000000000001', 'B', '101',
+   'fa000000-0000-4000-8000-000000000003'),
+  ('f9000000-0000-4000-8000-000000000001', 'f6000000-0000-4000-8000-000000000001', 'A', '102',
+   'fa000000-0000-4000-8000-000000000001'),
+  ('f9000000-0000-4000-8000-000000000002', 'f6000000-0000-4000-8000-000000000001', 'A', '101', null),
+  ('f9000000-0000-4000-8000-000000000004', 'f6000000-0000-4000-8000-000000000001', null, 'G1', null),
+  -- The same Propalance id in another society.
+  ('f9000000-0000-4000-8000-000000000005', 'f6000000-0000-4000-8000-000000000002', 'A', '101',
+   'fa000000-0000-4000-8000-000000000001');
+
+-- ---------------------------------------------------------------------------
+-- The column
+-- ---------------------------------------------------------------------------
+select test.eq(
+  (select count(*)::int from public.units
+    where community_id = 'f6000000-0000-4000-8000-000000000001' and propalance_unit_id is null),
+  2, 'many flats in one society may have no Propalance id');
+select test.eq(
+  (select count(*)::int from public.units
+    where propalance_unit_id = 'fa000000-0000-4000-8000-000000000001'),
+  2, 'two societies may hold the same Propalance id');
+select test.raises(
+  $q$insert into public.units (community_id, block, number, propalance_unit_id)
+     values ('f6000000-0000-4000-8000-000000000001', 'C', '101',
+             'fa000000-0000-4000-8000-000000000003')$q$,
+  'one society cannot give the same Propalance id to two flats');
+
+-- ---------------------------------------------------------------------------
+-- fc_flats
+-- ---------------------------------------------------------------------------
+select test.eq(
+  public.fc_flats('f6000000-0000-4000-8000-000000000001'),
+  jsonb_build_object('flats', jsonb_build_array(
+    jsonb_build_object('id', 'f9000000-0000-4000-8000-000000000004', 'block', null, 'number', 'G1'),
+    jsonb_build_object('id', 'f9000000-0000-4000-8000-000000000002', 'block', 'A', 'number', '101'),
+    jsonb_build_object('id', 'f9000000-0000-4000-8000-000000000001', 'block', 'A', 'number', '102',
+                       'propalanceUnitId', 'fa000000-0000-4000-8000-000000000001'),
+    jsonb_build_object('id', 'f9000000-0000-4000-8000-000000000003', 'block', 'B', 'number', '101',
+                       'propalanceUnitId', 'fa000000-0000-4000-8000-000000000003'))),
+  'fc_flats lists the society''s flats in order, with the Propalance id only where set');
+select test.eq(
+  public.fc_flats('f6000000-0000-4000-8000-000000000002'),
+  '{"flats": []}'::jsonb,
+  'a society that is not linked gets no flats');
+
+insert into public.units (community_id, block, number)
+  select 'f6000000-0000-4000-8000-000000000001', 'Z', lpad(n::text, 4, '0')
+    from generate_series(1, 1600) n;
+select test.eq(
+  jsonb_array_length(public.fc_flats('f6000000-0000-4000-8000-000000000001') -> 'flats'),
+  1500, 'fc_flats stops at 1500 flats');
+
+-- ---------------------------------------------------------------------------
+-- Who can call it
+-- ---------------------------------------------------------------------------
+select test.ok(
+  not has_function_privilege('anon', 'public.fc_flats(uuid)', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'public.fc_flats(uuid)', 'EXECUTE')
+  and has_function_privilege('service_role', 'public.fc_flats(uuid)', 'EXECUTE'),
+  'only the service role can call fc_flats');
+
+select test.act_as('f5000000-0000-4000-8000-000000000001');
+select test.raises(
+  $q$select public.fc_flats('f6000000-0000-4000-8000-000000000001')$q$,
+  'even the committee cannot list flats through fc_flats from the app');
+reset role;

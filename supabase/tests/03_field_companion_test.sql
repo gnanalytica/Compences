@@ -161,7 +161,7 @@ select test.eq(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname like 'fc\_%'
       and has_function_privilege('service_role', p.oid, 'EXECUTE')),
-  13, 'the service role can call all thirteen');
+  14, 'the service role can call all fourteen');
 select test.eq(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'app' and p.proname like 'fc\_%'

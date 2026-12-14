@@ -3127,6 +3127,7 @@ export type Database = {
           notes: string | null
           created_at: string
           updated_at: string
+          propalance_unit_id: string | null
         }
         Insert: {
           id?: string
@@ -3139,6 +3140,7 @@ export type Database = {
           notes?: string | null
           created_at?: string
           updated_at?: string
+          propalance_unit_id?: string | null
         }
         Update: {
           id?: string
@@ -3151,6 +3153,7 @@ export type Database = {
           notes?: string | null
           created_at?: string
           updated_at?: string
+          propalance_unit_id?: string | null
         }
         Relationships: [
           {
@@ -3487,6 +3490,12 @@ export type Database = {
         p_membership: string
         p_phone: string
         p_event: string
+      }
+        Returns: Json
+      }
+      fc_flats: {
+        Args: {
+        p_community: string
       }
         Returns: Json
       }
