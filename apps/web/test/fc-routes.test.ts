@@ -398,15 +398,21 @@ describe('flats', () => {
     },
   ];
 
+  const LIST = { list: 'flats' };
+  const NEXT = 'f9000000-0000-4000-8000-000000000001';
+
   it('refuses an unsigned or wrongly signed call with the same 401, before any query', async () => {
     const db = fakeDb({ fc_flats: { data: { flats } } });
     const unsigned = await fcHandler('flats', { db: () => db, now: () => NOW })(
-      new Request('http://localhost/api/fc/flats', { method: 'POST', body: '{}' }),
+      new Request('http://localhost/api/fc/flats', {
+        method: 'POST',
+        body: JSON.stringify(LIST),
+      }),
     );
-    const badSignature = await call('flats', {}, db, {
+    const badSignature = await call('flats', LIST, db, {
       headers: { 'x-cp-signature': `sha256=${'0'.repeat(64)}` },
     });
-    const endedLink = await call('flats', {}, fakeDb({}, { data: [] }));
+    const endedLink = await call('flats', LIST, fakeDb({}, { data: [] }));
     for (const response of [unsigned, badSignature, endedLink]) {
       expect(response.status).toBe(401);
       expect(await response.json()).toEqual({ error: 'unauthorized' });
@@ -414,24 +420,50 @@ describe('flats', () => {
     expect(db.rpc).not.toHaveBeenCalledWith('fc_flats', expect.anything());
   });
 
-  it('lists the link’s own society’s flats, for {} or {ref}', async () => {
-    for (const body of [{}, { ref: `m:${MEMBER}` }]) {
-      const db = fakeDb({ fc_flats: { data: { flats } } });
-      const response = await call('flats', body, db);
-      expect(response.status).toBe(200);
-      expect(response.headers.get('cache-control')).toBe('no-store');
-      expect(await response.json()).toEqual({ flats });
-      expect(db.rpc).toHaveBeenLastCalledWith('fc_flats', { p_community: COMMUNITY });
-    }
+  it('lists the first page of the link’s own society’s flats', async () => {
+    const db = fakeDb({ fc_flats: { data: { flats, next: NEXT } } });
+    const response = await call('flats', LIST, db);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ flats, next: NEXT });
+    expect(db.rpc).toHaveBeenLastCalledWith('fc_flats', { p_community: COMMUNITY });
   });
 
-  it('refuses any other body, such as a replayed member request, without a query', async () => {
-    for (const body of [member, { communityId: 'someone-else' }, { ref: 5 }]) {
+  it('gives the page after `after`', async () => {
+    const db = fakeDb({ fc_flats: { data: { flats } } });
+    const response = await call('flats', { ...LIST, after: NEXT.toUpperCase() }, db);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ flats });
+    expect(db.rpc).toHaveBeenLastCalledWith('fc_flats', { p_community: COMMUNITY, p_after: NEXT });
+  });
+
+  it('refuses any other body, such as unlink’s {} or a member request, without a query', async () => {
+    for (const body of [
+      {},
+      member,
+      { ...LIST, ...member },
+      { ...LIST, ref: `m:${MEMBER}` },
+      { list: 'units' },
+      { ...LIST, after: 'not-a-cursor' },
+      { ...LIST, after: 5 },
+      { communityId: 'someone-else' },
+    ]) {
       const db = fakeDb({ fc_flats: { data: { flats } } });
       const response = await call('flats', body, db);
       expect(response.status).toBe(422);
       expect((await response.json()).error).toBe('invalid');
       expect(db.rpc).not.toHaveBeenCalledWith('fc_flats', expect.anything());
+    }
+  });
+
+  it('is not answered by any other route, so a captured flats call cannot be replayed', async () => {
+    for (const body of [LIST, { ...LIST, after: NEXT }]) {
+      for (const route of ['unlink', 'identify', 'me', 'overview', 'money'] as const) {
+        const db = fakeDb({ fc_unlink: { data: true } });
+        const response = await call(route, body, db);
+        expect(response.status).toBe(422);
+        expect(db.rpc).not.toHaveBeenCalledWith(`fc_${route}`, expect.anything());
+      }
     }
   });
 });

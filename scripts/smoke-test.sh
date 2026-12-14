@@ -163,7 +163,7 @@ check "a call whose link cannot be looked up is 503" 503 \
 check "and so is an unsigned unlink" 401 \
   "$(status -X POST -H 'Content-Type: application/json' -d '{}' "$BASE/api/fc/unlink")"
 check "and an unsigned flats list" 401 \
-  "$(status -X POST -H 'Content-Type: application/json' -d '{}' "$BASE/api/fc/flats")"
+  "$(status -X POST -H 'Content-Type: application/json' -d '{"list":"flats"}' "$BASE/api/fc/flats")"
 
 echo "▸ Android App Links"
 check "GET /.well-known/assetlinks.json is 200" 200 "$(status "$BASE/.well-known/assetlinks.json")"
