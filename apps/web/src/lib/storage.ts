@@ -1,8 +1,8 @@
 import { getSupabase } from '@/lib/supabase/server';
 
-export type StorageBucket = 'bills' | 'payment-proofs' | 'listing-photos';
+export type StorageBucket = 'bills' | 'payment-proofs' | 'listing-photos' | 'complaint-photos';
 
-/** How long a link to a bill, payment screenshot or listing photo stays valid. */
+/** How long a link to a bill, payment screenshot, listing or complaint photo stays valid. */
 const SIGNED_URL_SECONDS = 300;
 
 /**

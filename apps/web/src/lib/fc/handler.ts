@@ -41,10 +41,38 @@ export type FcDb = {
 
 export type FcLink = { linkId: string; communityId: string; communitySlug: string };
 
+/**
+ * Where files Field Companion sends are kept: the service role's own storage,
+ * one bucket. Each call says what happened instead of throwing.
+ */
+export type FcStorage = {
+  /** 'exists' when the path already holds an object (never overwritten). */
+  upload: (
+    path: string,
+    bytes: Uint8Array,
+    contentType: string,
+  ) => Promise<'stored' | 'exists' | 'failed'>;
+  /** The stored object's size, or null when there is none. */
+  size: (path: string) => Promise<number | null>;
+  /** Best effort; a failure leaves a stray file, never an error. */
+  remove: (paths: string[]) => Promise<void>;
+};
+
+/** What a route needs to take files from Field Companion. */
+export type FcFiles = {
+  storage: (bucket: string) => FcStorage;
+  fetchImpl?: typeof fetch;
+  /** FIELD_COMPANION_MEDIA_ORIGINS. */
+  origins: () => string[];
+};
+
 export type FcContext = {
   db: FcDb;
   link: FcLink;
   body: Record<string, unknown>;
+  /** Present when the route was given file access (only act needs it). */
+  files?: FcFiles;
+  now?: number;
 };
 
 /** Thrown by a route for an answer other than 200. */
@@ -60,6 +88,7 @@ export class FcError extends Error {
 
 export type FcDeps = {
   db: () => FcDb;
+  files?: () => FcFiles;
   now?: () => number;
   /** The site origin links are built on. */
   origin?: () => string;
@@ -191,7 +220,13 @@ export function fcRoute(
 
     try {
       const { secret: _secret, ...publicLink } = link;
-      const result = await run({ db, link: publicLink, body: body as Record<string, unknown> });
+      const result = await run({
+        db,
+        link: publicLink,
+        body: body as Record<string, unknown>,
+        files: deps.files?.(),
+        now,
+      });
       return fcJson(absolutize(result, (deps.origin ?? siteOrigin)()));
     } catch (error) {
       if (error instanceof FcError) {
