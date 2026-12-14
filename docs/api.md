@@ -554,7 +554,10 @@ contentType, sizeBytes, sha256, fileName}`. Compences fetches each from an
   checks the exact size, the sha256 and the image type (JPEG, PNG or WebP,
   ≤10 MiB, and what `contentType` said), and stores it in the private bucket
   `complaint-photos` at `{community}/complaints/{requestId}/{i}.{ext}`.
-  Whatever else the body says about photos is ignored. Without
+  A `photos` entry that is not a file reference is 422 `invalid`, and any
+  path a reference carries is ignored: what is recorded is where Compences
+  stored it. `complain` and `assign_task` take only their own fields;
+  anything else is 422 `invalid`. Without
   `FIELD_COMPANION_MEDIA_ORIGINS` every photo is 422 `file_refused`; a
   complaint without photos still works. The link, the bytes and the file
   name are never logged.

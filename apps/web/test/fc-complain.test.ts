@@ -324,6 +324,27 @@ describe('act complain', () => {
     expect(storage.upload).not.toHaveBeenCalled();
   });
 
+  it('takes no path from a file reference: what is recorded is where it was stored', async () => {
+    const { refs, fetch } = photos(1);
+    const storage = fakeStorage();
+    const db = fakeDb({ fc_act: { data: recorded } });
+    const forged = { ...refs[0], path: `${COMMUNITY}/complaints/someone-else/0.jpg` };
+    const response = await call('act', complaint({ photos: [forged] }), db, { storage, fetch });
+    expect(response.status).toBe(200);
+    const args = db.rpc.mock.calls.at(-1)![1] as { p_args: { photos: { path: string }[] } };
+    expect(args.p_args.photos.map((photo) => photo.path)).toEqual([pathOf(0)]);
+  });
+
+  it('refuses a field complain does not take, before anything is asked or fetched', async () => {
+    const { refs, fetch } = photos(1);
+    const db = fakeDb({ fc_act: { data: recorded } });
+    const response = await call('act', complaint({ photos: refs, eventId: 'holi' }), db, { fetch });
+    expect(response.status).toBe(422);
+    expect((await response.json()).message).toContain('eventId');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(db.rpc).not.toHaveBeenCalledWith('fc_act_seen', expect.anything());
+  });
+
   it('stores under the requestId as fc_act will check it, in lower case', async () => {
     const { refs, fetch } = photos(1);
     const storage = fakeStorage();

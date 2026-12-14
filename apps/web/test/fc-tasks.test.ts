@@ -136,6 +136,13 @@ describe('act assign_task (C2)', () => {
     expect(db.rpc).not.toHaveBeenCalledWith('fc_act_seen', expect.anything());
   });
 
+  it('refuses a field assign_task does not take, without calling the database', async () => {
+    const db = fakeDb();
+    const response = await call('act', { ...body, title: 'x' }, db);
+    expect(response.status).toBe(422);
+    expect(db.rpc).not.toHaveBeenCalledWith('fc_act', expect.anything());
+  });
+
   it.each([
     ['23505', 409, 'conflict', 'Somebody changed who holds it since you looked'],
     ['22023', 422, 'invalid', 'That phone is not one person on the staff or the committee here'],

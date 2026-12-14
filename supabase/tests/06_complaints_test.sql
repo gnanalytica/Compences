@@ -507,6 +507,28 @@ select test.eq(
      from public.complaints where id = :'webc'),
   'app/common/C-0006/garden', 'a member raises one from the app');
 
+-- A photo uploaded into her own folder first, then the complaint that names it.
+select test.act_as('e1000000-0000-4000-8000-000000000001');
+insert into storage.objects (bucket_id, name, metadata) values
+  ('complaint-photos',
+   'e2000000-0000-4000-8000-000000000001/complaints/web-e3000000-0000-4000-8000-000000000001/door.jpg',
+   '{"mimetype":"image/jpeg","size":4096}');
+select public.raise_complaint('e2000000-0000-4000-8000-000000000001', 'flat', null, null,
+  'security', 'Door lock broken', null,
+  array['e2000000-0000-4000-8000-000000000001/complaints/web-e3000000-0000-4000-8000-000000000001/door.jpg'])
+  as webp \gset
+select test.eq(test.visible(format(
+    $q$select 1 from public.complaint_photos where complaint_id = %L$q$, :'webp')), 1::bigint,
+  'a photo from the app is recorded with its complaint, and she can see it');
+reset role;
+select test.eq(
+  (select mime_type || '/' || size_bytes || '/' || position from public.complaint_photos
+    where complaint_id = :'webp'),
+  'image/jpeg/4096/0', 'with the type and size storage gave it');
+select test.eq(
+  (select unit_id from public.complaints where id = :'webp'),
+  'e4000000-0000-4000-8000-000000000001'::uuid, 'and her flat, when she names none');
+
 select test.act_as('e1000000-0000-4000-8000-000000000004');
 select test.eq(
   test.state_of($q$select public.raise_complaint('e2000000-0000-4000-8000-000000000001', 'flat',
@@ -556,7 +578,8 @@ select test.eq(
   (select string_agg(x ->> 'kind' || ':' || (x ->> 'title'), ',' order by x ->> 'title')
      from jsonb_array_elements(:'board'::jsonb -> 'tasks') x),
   'complaint:C-0002 · Lift B stuck,complaint:C-0003 · Tap,complaint:C-0004 · Lift B stuck,'
-  || 'complaint:C-0005 · Seepage,complaint:C-0006 · Hedge overgrown,task:Hang the lights',
+  || 'complaint:C-0005 · Seepage,complaint:C-0006 · Hedge overgrown,'
+  || 'complaint:C-0007 · Door lock broken,task:Hang the lights',
   'tasks lists open complaints and open tasks, not done work or an event that is over');
 select test.eq(
   (select x ->> 'eventName' || '/' || coalesce(x ->> 'assigneeRef', 'nobody') || '/'

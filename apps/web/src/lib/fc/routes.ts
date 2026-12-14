@@ -41,6 +41,12 @@ export const FC_ACTIONS = [
   'assign_task',
 ] as const;
 
+/** The only fields the newer actions take; anything else is refused. */
+const ACTION_FIELDS: Partial<Record<string, string[]>> = {
+  complain: ['area', 'unitId', 'location', 'category', 'title', 'details', 'photos'],
+  assign_task: ['itemKind', 'taskId', 'assigneePhone', 'expectAssigneeRef'],
+};
+
 /** Where complaint photos are kept, and what they may be (§9.2). */
 export const COMPLAINT_PHOTOS = {
   bucket: 'complaint-photos',
@@ -257,6 +263,14 @@ export const fcRoutes = {
     }
     const { ref: _ref, phone: _phone, requestId: _requestId, action: _action, ...args } = body;
 
+    // The signature does not cover the path, so the newer actions take only
+    // their own fields (§9.4); the older ones keep what they always took.
+    const own = ACTION_FIELDS[action];
+    if (own) {
+      const extra = Object.keys(args).filter((key) => !own.includes(key));
+      if (extra.length) throw invalid(`Unexpected ${extra.join(', ')}`);
+    }
+
     if (action === 'complain') {
       return complain(context, actor, requestId.toLowerCase(), args);
     }
@@ -360,7 +374,7 @@ export type FcRouteName = keyof typeof fcRoutes;
 type StorageError = { statusCode?: string; status?: number; code?: string; message?: string };
 
 /** The service role's storage, one bucket. */
-function liveStorage(bucket: string): FcStorage {
+export function liveStorage(bucket: string): FcStorage {
   const files = () => createAdminSupabase().storage.from(bucket);
   return {
     upload: async (path, bytes, contentType) => {
