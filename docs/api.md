@@ -441,20 +441,22 @@ society, that the member's profile phone still equals `phone`, and reads the
 role fresh. Any mismatch is `403 {"error":"not_allowed"}`. The society is
 always the link's own; nothing in a body can name another.
 
-| Route                   | Who                   | Answers with                                                                                               |
-| ----------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `POST /api/fc/identify` | Field Companion       | `{people: [{ref, name, role, flat, society}]}` for `{phone}`; a phone two profiles claim names nobody      |
-| `POST /api/fc/me`       | any member            | `{ref, name, role, flat, society, timezone, appUrl}`                                                       |
-| `POST /api/fc/overview` | any member            | upcoming events with their money, the latest notices the role may see, open counts                         |
-| `POST /api/fc/event`    | any member            | one event (`eventId`: id or slug): tasks, activities, volunteer roles; drafts only for staff and committee |
-| `POST /api/fc/mine`     | any member            | the member's own contributions, tasks, sign-ups and volunteering                                           |
-| `POST /api/fc/market`   | any member            | up to 10 listings for `{query, category}`                                                                  |
-| `POST /api/fc/polls`    | any member            | open polls with a link; never a tally, never a vote                                                        |
-| `POST /api/fc/todo`     | staff, committee      | counts and up to 15 items waiting in the to-do list                                                        |
-| `POST /api/fc/money`    | committee             | the society's balance and each event's raised, spent, pending and available                                |
-| `POST /api/fc/act`      | depends on the action | `{ok: true, result, url?}`; see below                                                                      |
-| `POST /api/fc/flats`    | Field Companion       | `{flats: [{id, block, number, propalanceUnitId?}], next?}`; see below                                      |
-| `POST /api/fc/unlink`   | Field Companion       | `{unlinked: true}`                                                                                         |
+| Route                     | Who                                  | Answers with                                                                                               |
+| ------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `POST /api/fc/identify`   | Field Companion                      | `{people: [{ref, name, role, flat, society}]}` for `{phone}`; a phone two profiles claim names nobody      |
+| `POST /api/fc/me`         | any member                           | `{ref, name, role, flat, society, timezone, appUrl, flats: [{id, label}]}`                                 |
+| `POST /api/fc/overview`   | any member                           | upcoming events with their money, the latest notices the role may see, open counts                         |
+| `POST /api/fc/event`      | any member                           | one event (`eventId`: id or slug): tasks, activities, volunteer roles; drafts only for staff and committee |
+| `POST /api/fc/mine`       | any member                           | the member's own contributions, tasks, sign-ups and volunteering                                           |
+| `POST /api/fc/market`     | any member                           | up to 10 listings for `{query, category}`                                                                  |
+| `POST /api/fc/polls`      | any member                           | open polls with a link; never a tally, never a vote                                                        |
+| `POST /api/fc/todo`       | staff, committee                     | counts and up to 15 items waiting in the to-do list, open complaints (`complaint_open`) included           |
+| `POST /api/fc/complaints` | any member; `open`: staff, committee | `{complaints: [...], more}`; see below                                                                     |
+| `POST /api/fc/tasks`      | staff, committee                     | the open work and who can take it (dispatch C1); see below                                                 |
+| `POST /api/fc/money`      | committee                            | the society's balance and each event's raised, spent, pending and available                                |
+| `POST /api/fc/act`        | depends on the action                | `{ok: true, result, url?}`; see below                                                                      |
+| `POST /api/fc/flats`      | Field Companion                      | `{flats: [{id, block, number, propalanceUnitId?}], next?}`; see below                                      |
+| `POST /api/fc/unlink`     | Field Companion                      | `{unlinked: true}`                                                                                         |
 
 Amounts are in paise. Links (`url`, `appUrl`) are absolute. `receiptNo` is a
 string. Every text is cut to Field Companion's limit counted in UTF-16 units
@@ -503,12 +505,110 @@ UUID; a repeat returns the first answer instead of acting twice.
 | `add_task`          | staff, committee                      | `eventId`, `title` (≤120), `dueOn`                           |
 | `update_task`       | staff, committee, the task's assignee | `taskId`, `status`: `todo`, `in_progress`, `done`, `blocked` |
 | `file_expense`      | staff, committee                      | `eventId`, `name` (≤120), `amountPaise`, `vendor`, `note`    |
+| `complain`          | residents, staff, committee           | see "Complaints" below                                       |
+| `assign_task`       | staff, committee                      | see "Open work" below                                        |
 
 `amountPaise` is a whole number, more than 0 and at most 100,000,000 (₹10,00,000;
 the contract's 10,00,00,000 paise in Indian grouping).
 
 A refusal is `{error, message}`: 403 `not_allowed`, 404 `not_found`, 409
-`not_possible` or `conflict`, 422 `invalid`.
+`not_possible` or `conflict`, 422 `invalid`. A complaint's photos add 413
+`too_large`, 415 `file_type`, 422 `file_refused` or `file_mismatch`, and 502
+`file_unavailable` (the only one worth sending again, with the same
+`requestId` and fresh links).
+
+### Complaints (suite contract §9.7)
+
+A complaint is the society's unit of work: numbered `C-0001`, `C-0002`, … per
+society, assigned to somebody on the staff or the committee, and moved from
+`open` through `in_progress` to `resolved`, `closed` or `rejected`. Residents
+see their own and their flat's in the app under **Complaints**; staff and the
+committee see every one under **Manage → Complaints**.
+
+```
+POST /api/fc/act
+{ "ref": "m:…", "phone": "+91…", "requestId": "<uuid>", "action": "complain",
+  "area": "flat" | "common",
+  "unitId": "<units.id>",          // area flat only; see below
+  "location": "Lift B, 3rd floor", // optional, ≤120
+  "category": "lift",              // optional: plumbing, electrical, lift, water, security,
+                                   // housekeeping, parking, garden, structure, noise, other (default)
+  "title": "Lift B stuck between floors",  // ≤120
+  "details": "…",                  // optional, ≤2000
+  "photos": [ FileRef, … ] }       // optional, ≤4
+→ 200 { "ok": true, "result": { "id": "<uuid>", "number": "C-0012", "status": "open", "photos": 2 },
+        "url": "https://compences.com/app/<slug>/complaints/<id>" }
+```
+
+- **Which flat.** A resident complains about a flat they live in. Without
+  `unitId` their one flat is used, or the one they are primary in; with
+  several and none primary the answer is 409 `not_possible` "Choose the
+  flat". A `unitId` that is not theirs (or not this society's) is 404. Staff
+  and the committee may name any flat of the society, and must name one.
+  `fc_me` lists the asker's flats as `flats: [{id, label}]` for this. A
+  common-area complaint names no flat.
+- **Photos** are file references (§9.1): `{fcMediaId, url, expiresAt,
+contentType, sizeBytes, sha256, fileName}`. Compences fetches each from an
+  origin in `FIELD_COMPANION_MEDIA_ORIGINS` (comma-separated; only
+  `/storage/v1/object/sign/` paths, no redirects, 20 s each, two at a time),
+  checks the exact size, the sha256 and the image type (JPEG, PNG or WebP,
+  ≤10 MiB, and what `contentType` said), and stores it in the private bucket
+  `complaint-photos` at `{community}/complaints/{requestId}/{i}.{ext}`.
+  Whatever else the body says about photos is ignored. Without
+  `FIELD_COMPANION_MEDIA_ORIGINS` every photo is 422 `file_refused`; a
+  complaint without photos still works. The link, the bytes and the file
+  name are never logged.
+- **Retries.** A `requestId` already answered gets that answer before any
+  photo is fetched (`fc_act_seen`), so a retry works after the links have
+  expired. A failed fetch records nothing and is never kept as the answer.
+  When the complaint is refused, the photos stored for it are removed.
+- Staff and the committee get a notification (`complaint_new`, "Complaint
+  C-0012: …"). The route has `maxDuration = 60`.
+
+`POST /api/fc/complaints` takes `{ref, phone, scope?}`. `scope` is `mine`
+(the default: the asker's own complaints and their flat's, newest first) or
+`open` (staff and the committee only, 403 for a resident: open and in
+progress, oldest first). Any other key is 422. At most 20 come back, with
+`more` saying how many did not:
+
+```
+{ "complaints": [ { "id", "number": "C-0012", "title", "status", "area", "unit"?: "B-304",
+                    "location"?, "category", "raisedAt", "assignee"?: "<name>", "photos": 2,
+                    "url" } ],
+  "more": 0 }
+```
+
+### Open work (dispatch C1, C2)
+
+`POST /api/fc/tasks` takes exactly `{ref, phone, state: "open", after?}`, for
+staff and the committee (a resident gets 403):
+
+```
+{ "tasks": [ { "id", "kind": "task" | "complaint", "eventId" | null, "eventName" | null,
+               "title", "status", "dueOn" | null, "assigneeRef": "m:…" | null,
+               "assigneeName" | null, "assigneePhone" | null, "updatedAt", "url" } ],
+  "people": [ { "ref": "m:…", "name", "phone", "role": "staff" | "committee" } ],
+  "next"?: "<id>" }
+```
+
+Tasks are event tasks in `todo`, `in_progress` or `blocked` on an event that
+is not completed or cancelled; complaints are `open` or `in_progress` (their
+title starts with the number). Up to 200 a page, in id order; send `next`
+back as `after` for the next page. `people` is the staff and the committee
+with a phone.
+
+`assign_task` (an `act` action) takes `{itemKind: "task" | "complaint"
+(default task), taskId, assigneePhone, expectAssigneeRef?: "m:…" | null}` and
+answers `{ok, result: {taskId, assigneeRef}, url}`:
+
+- the phone must name exactly one active staff or committee member of the
+  society, else 422 `invalid`;
+- when `expectAssigneeRef` is sent and somebody else holds it now, 409
+  `conflict`;
+- an event that is completed or cancelled, or a complaint that is resolved,
+  closed or rejected, is 409 `not_possible`;
+- assigning the person who already holds it changes nothing; a complaint's
+  timeline gets one `assigned` line when it does change.
 
 **What a chat can never do.** Move money, approve anything, or vote. A bill
 filed from chat is always pending, and its answer carries the link where the
