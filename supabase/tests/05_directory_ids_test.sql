@@ -86,6 +86,33 @@ select test.ok(
   and has_function_privilege('service_role', 'public.fc_flats(uuid)', 'EXECUTE'),
   'only the service role can call fc_flats');
 
+-- ---------------------------------------------------------------------------
+-- The founder writes it through the units policies, as a handover does
+-- ---------------------------------------------------------------------------
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('f5000000-0000-4000-8000-000000000002', 'dir-ben@example.com', '{"full_name":"Ben Rao"}');
+insert into public.memberships (community_id, user_id, role, status) values
+  ('f6000000-0000-4000-8000-000000000001', 'f5000000-0000-4000-8000-000000000002',
+   'resident', 'active');
+
+select test.act_as('f5000000-0000-4000-8000-000000000001');
+insert into public.units (community_id, block, number, propalance_unit_id) values
+  ('f6000000-0000-4000-8000-000000000001', 'H', '1', 'fa000000-0000-4000-8000-000000000009');
+select test.eq(
+  (select propalance_unit_id from public.units
+    where community_id = 'f6000000-0000-4000-8000-000000000001' and block = 'H' and number = '1'),
+  'fa000000-0000-4000-8000-000000000009'::uuid,
+  'the committee adds a flat with its Propalance id from its own session');
+reset role;
+
+select test.act_as('f5000000-0000-4000-8000-000000000002');
+select test.raises(
+  $q$insert into public.units (community_id, block, number, propalance_unit_id)
+     values ('f6000000-0000-4000-8000-000000000001', 'H', '2',
+             'fa000000-0000-4000-8000-000000000010')$q$,
+  'a resident cannot add a flat, with or without a Propalance id');
+reset role;
+
 select test.act_as('f5000000-0000-4000-8000-000000000001');
 select test.raises(
   $q$select public.fc_flats('f6000000-0000-4000-8000-000000000001')$q$,
