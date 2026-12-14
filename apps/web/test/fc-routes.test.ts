@@ -387,6 +387,55 @@ describe('unlink', () => {
   });
 });
 
+describe('flats', () => {
+  const flats = [
+    { id: 'f9000000-0000-4000-8000-000000000004', block: null, number: 'G1' },
+    {
+      id: 'f9000000-0000-4000-8000-000000000001',
+      block: 'A',
+      number: '102',
+      propalanceUnitId: 'fa000000-0000-4000-8000-000000000001',
+    },
+  ];
+
+  it('refuses an unsigned or wrongly signed call with the same 401, before any query', async () => {
+    const db = fakeDb({ fc_flats: { data: { flats } } });
+    const unsigned = await fcHandler('flats', { db: () => db, now: () => NOW })(
+      new Request('http://localhost/api/fc/flats', { method: 'POST', body: '{}' }),
+    );
+    const badSignature = await call('flats', {}, db, {
+      headers: { 'x-cp-signature': `sha256=${'0'.repeat(64)}` },
+    });
+    const endedLink = await call('flats', {}, fakeDb({}, { data: [] }));
+    for (const response of [unsigned, badSignature, endedLink]) {
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({ error: 'unauthorized' });
+    }
+    expect(db.rpc).not.toHaveBeenCalledWith('fc_flats', expect.anything());
+  });
+
+  it('lists the link’s own society’s flats, for {} or {ref}', async () => {
+    for (const body of [{}, { ref: `m:${MEMBER}` }]) {
+      const db = fakeDb({ fc_flats: { data: { flats } } });
+      const response = await call('flats', body, db);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(await response.json()).toEqual({ flats });
+      expect(db.rpc).toHaveBeenLastCalledWith('fc_flats', { p_community: COMMUNITY });
+    }
+  });
+
+  it('refuses any other body, such as a replayed member request, without a query', async () => {
+    for (const body of [member, { communityId: 'someone-else' }, { ref: 5 }]) {
+      const db = fakeDb({ fc_flats: { data: { flats } } });
+      const response = await call('flats', body, db);
+      expect(response.status).toBe(422);
+      expect((await response.json()).error).toBe('invalid');
+      expect(db.rpc).not.toHaveBeenCalledWith('fc_flats', expect.anything());
+    }
+  });
+});
+
 describe('absolutize', () => {
   it('rewrites url and appUrl paths only', () => {
     expect(

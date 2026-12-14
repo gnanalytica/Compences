@@ -120,6 +120,22 @@ export const fcRoutes = {
   },
 
   /**
+   * The society's flats for Field Companion's setup directory (contract v1,
+   * section 5): `{flats: [{id, block, number, propalanceUnitId?}]}`, at most
+   * 1500, ordered by tower, number and id. The society is the link's own.
+   * The body is `{}`, or `{ref}` naming who asked; anything else is refused,
+   * because the signature does not cover the path and a signed body meant
+   * for another route must not be answered here.
+   */
+  flats: async ({ db, link, body }: FcContext) => {
+    const keys = Object.keys(body);
+    if (keys.some((key) => key !== 'ref') || (keys.length && typeof body.ref !== 'string')) {
+      throw invalid('The body must be {} or {ref}');
+    }
+    return fcCall(db, 'fc_flats', { p_community: link.communityId });
+  },
+
+  /**
    * Field Companion only ever signs `{}` for this. Anything else is some
    * other signed request replayed here (the signature does not cover the
    * path), and is refused before the link is touched.
