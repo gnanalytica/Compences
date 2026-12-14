@@ -215,6 +215,42 @@ select test.eq(
   public.fc_identify('f2000000-0000-4000-8000-000000000001', '+15555550199'),
   '{"people": []}'::jsonb,
   'an unknown phone is nobody');
+
+-- The same number on two people in two different societies (one login for
+-- work, one at home): each society finds its own member, and a call made
+-- for one acts for that member only (1214.0400).
+reset role;
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('f1000000-0000-4000-8000-000000000009', 'fc-ira@example.com', '{"full_name":"Ira Menon"}');
+update public.profiles set phone = '+15555550104'
+ where id = 'f1000000-0000-4000-8000-000000000009';
+insert into public.memberships (id, community_id, user_id, role, status) values
+  ('f3000000-0000-4000-8000-000000000009', 'f2000000-0000-4000-8000-000000000001',
+   'f1000000-0000-4000-8000-000000000009', 'committee', 'active');
+set role service_role;
+select test.eq(
+  public.fc_identify('f2000000-0000-4000-8000-000000000001', '+15555550104')
+    -> 'people' -> 0 ->> 'ref',
+  'm:f3000000-0000-4000-8000-000000000009',
+  'a phone also held in another society names this society''s member');
+select test.eq(
+  public.fc_identify('f2000000-0000-4000-8000-000000000002', '+15555550104')
+    -> 'people' -> 0 ->> 'ref',
+  'm:f3000000-0000-4000-8000-000000000004',
+  'and the other society still finds its own');
+select test.eq(
+  jsonb_array_length(
+    public.fc_identify('f2000000-0000-4000-8000-000000000001', '+15555550104') -> 'people'),
+  1, 'and never the other society''s member');
+select test.raises(
+  $q$select public.fc_me('f2000000-0000-4000-8000-000000000001',
+       'f3000000-0000-4000-8000-000000000004', '+15555550104')$q$,
+  'a call through this society cannot act for the other society''s member');
+-- Ira leaves again, so the rest of this suite sees the societies it set up.
+reset role;
+delete from public.memberships where id = 'f3000000-0000-4000-8000-000000000009';
+delete from auth.users where id = 'f1000000-0000-4000-8000-000000000009';
+set role service_role;
 select test.eq(
   public.fc_identify('f2000000-0000-4000-8000-000000000001', 'not a phone'),
   '{"people": []}'::jsonb,
