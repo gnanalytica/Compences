@@ -3495,6 +3495,7 @@ export type Database = {
       }
       fc_flats: {
         Args: {
+        p_after?: string
         p_community: string
       }
         Returns: Json

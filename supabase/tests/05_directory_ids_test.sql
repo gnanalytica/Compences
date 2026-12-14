@@ -5,8 +5,10 @@
 --
 --   · any number of flats may have no Propalance id
 --   · an id names one flat in a society, but two societies may share one
---   · fc_flats answers the linked society's flats, ids only where set, in a
---     stable order, and nothing for a society that is not linked
+--   · fc_flats answers the linked society's flats, ids only where set, in id
+--     order, and nothing for a society that is not linked
+--   · its pages hold every flat once, and each stays under Field Companion's
+--     256 KB cap even with long multi-byte tower and flat names
 --   · only the service role can call fc_flats
 -- ============================================================================
 reset role;
@@ -58,32 +60,101 @@ select test.raises(
 select test.eq(
   public.fc_flats('f6000000-0000-4000-8000-000000000001'),
   jsonb_build_object('flats', jsonb_build_array(
-    jsonb_build_object('id', 'f9000000-0000-4000-8000-000000000004', 'block', null, 'number', 'G1'),
-    jsonb_build_object('id', 'f9000000-0000-4000-8000-000000000002', 'block', 'A', 'number', '101'),
     jsonb_build_object('id', 'f9000000-0000-4000-8000-000000000001', 'block', 'A', 'number', '102',
                        'propalanceUnitId', 'fa000000-0000-4000-8000-000000000001'),
+    jsonb_build_object('id', 'f9000000-0000-4000-8000-000000000002', 'block', 'A', 'number', '101'),
     jsonb_build_object('id', 'f9000000-0000-4000-8000-000000000003', 'block', 'B', 'number', '101',
-                       'propalanceUnitId', 'fa000000-0000-4000-8000-000000000003'))),
-  'fc_flats lists the society''s flats in order, with the Propalance id only where set');
+                       'propalanceUnitId', 'fa000000-0000-4000-8000-000000000003'),
+    jsonb_build_object('id', 'f9000000-0000-4000-8000-000000000004', 'block', null, 'number', 'G1'))),
+  'fc_flats lists the society''s flats in id order, with the Propalance id only where set, and no next');
+select test.eq(
+  public.fc_flats('f6000000-0000-4000-8000-000000000001', 'f9000000-0000-4000-8000-000000000002'),
+  jsonb_build_object('flats', jsonb_build_array(
+    jsonb_build_object('id', 'f9000000-0000-4000-8000-000000000003', 'block', 'B', 'number', '101',
+                       'propalanceUnitId', 'fa000000-0000-4000-8000-000000000003'),
+    jsonb_build_object('id', 'f9000000-0000-4000-8000-000000000004', 'block', null, 'number', 'G1'))),
+  'after names where the page starts');
 select test.eq(
   public.fc_flats('f6000000-0000-4000-8000-000000000002'),
   '{"flats": []}'::jsonb,
   'a society that is not linked gets no flats');
 
+-- 1600 more short flats: the pages stop at 500 and hold every flat once.
 insert into public.units (community_id, block, number)
   select 'f6000000-0000-4000-8000-000000000001', 'Z', lpad(n::text, 4, '0')
     from generate_series(1, 1600) n;
+
+create temp table flat_pages as
+  with recursive pages(n, page) as (
+    select 1, public.fc_flats('f6000000-0000-4000-8000-000000000001')
+    union all
+    select p.n + 1, public.fc_flats('f6000000-0000-4000-8000-000000000001', (p.page ->> 'next')::uuid)
+      from pages p
+     where p.page ? 'next' and p.n < 100
+  )
+  select n, page from pages;
+
 select test.eq(
-  jsonb_array_length(public.fc_flats('f6000000-0000-4000-8000-000000000001') -> 'flats'),
-  1500, 'fc_flats stops at 1500 flats');
+  (select jsonb_array_length(page -> 'flats') from flat_pages where n = 1),
+  500, 'a page holds at most 500 flats');
+select test.eq(
+  (select count(*)::int from flat_pages), 4, '1604 flats come in four pages');
+select test.ok(
+  not (select page ? 'next' from flat_pages order by n desc limit 1),
+  'the last page has no next');
+select test.eq(
+  (select count(distinct f ->> 'id')::int
+     from flat_pages, jsonb_array_elements(page -> 'flats') f),
+  (select count(*)::int from public.units
+    where community_id = 'f6000000-0000-4000-8000-000000000001'),
+  'walking the pages gives every flat once');
+select test.eq(
+  (select count(*)::int from flat_pages, jsonb_array_elements(page -> 'flats') f),
+  (select count(*)::int from public.units
+    where community_id = 'f6000000-0000-4000-8000-000000000001'),
+  'and no flat twice');
+drop table flat_pages;
+
+-- Long names in Devanagari (3 bytes a character): the pages stop by size.
+delete from public.units
+ where community_id = 'f6000000-0000-4000-8000-000000000001' and block = 'Z';
+insert into public.units (community_id, block, number)
+  select 'f6000000-0000-4000-8000-000000000001',
+         repeat('टावर', 50), repeat('फ्लैट', 40) || n::text
+    from generate_series(1, 1600) n;
+
+create temp table flat_pages as
+  with recursive pages(n, page) as (
+    select 1, public.fc_flats('f6000000-0000-4000-8000-000000000001')
+    union all
+    select p.n + 1, public.fc_flats('f6000000-0000-4000-8000-000000000001', (p.page ->> 'next')::uuid)
+      from pages p
+     where p.page ? 'next' and p.n < 100
+  )
+  select n, page from pages;
+
+select test.ok(
+  (select max(octet_length(page::text)) from flat_pages) < 262144,
+  'every page of long multi-byte names stays under 256 KB');
+select test.ok(
+  (select jsonb_array_length(page -> 'flats') from flat_pages where n = 1) < 500,
+  'such a page stops by size before 500 flats');
+select test.eq(
+  (select count(distinct f ->> 'id')::int
+     from flat_pages, jsonb_array_elements(page -> 'flats') f),
+  1604, 'and walking them still gives every flat once');
+select test.eq(
+  (select count(*)::int from flat_pages, jsonb_array_elements(page -> 'flats') f),
+  1604, 'and none twice');
+drop table flat_pages;
 
 -- ---------------------------------------------------------------------------
 -- Who can call it
 -- ---------------------------------------------------------------------------
 select test.ok(
-  not has_function_privilege('anon', 'public.fc_flats(uuid)', 'EXECUTE')
-  and not has_function_privilege('authenticated', 'public.fc_flats(uuid)', 'EXECUTE')
-  and has_function_privilege('service_role', 'public.fc_flats(uuid)', 'EXECUTE'),
+  not has_function_privilege('anon', 'public.fc_flats(uuid, uuid)', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'public.fc_flats(uuid, uuid)', 'EXECUTE')
+  and has_function_privilege('service_role', 'public.fc_flats(uuid, uuid)', 'EXECUTE'),
   'only the service role can call fc_flats');
 
 -- ---------------------------------------------------------------------------
