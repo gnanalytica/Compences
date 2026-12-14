@@ -161,7 +161,9 @@ select test.eq(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname like 'fc\_%'
       and has_function_privilege('service_role', p.oid, 'EXECUTE')),
-  14, 'the service role can call all fourteen');
+  -- 13 in 1214.0200, fc_flats (1214.0500), fc_act_seen and fc_complaints
+  -- (1215.0100), fc_tasks (1215.0200).
+  17, 'the service role can call all seventeen');
 select test.eq(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'app' and p.proname like 'fc\_%'
@@ -391,7 +393,8 @@ $$;
 set role service_role;
 select test.eq(test.fc_keys(public.fc_me('f2000000-0000-4000-8000-000000000001',
     'f3000000-0000-4000-8000-000000000001', '+15555550101')),
-  'appUrl,flat,name,ref,role,society,timezone', 'me has the contract''s keys');
+  -- flats: added by 1215.0100 (suite contract §9.7), so a complaint can name one.
+  'appUrl,flat,flats,name,ref,role,society,timezone', 'me has the contract''s keys');
 select test.eq(test.fc_keys(public.fc_overview('f2000000-0000-4000-8000-000000000001',
     'f3000000-0000-4000-8000-000000000001', '+15555550101')),
   'events,notices,openActivities,openPolls,openVolunteerRoles,society', 'so does the overview');

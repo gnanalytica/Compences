@@ -1,7 +1,9 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { FcDb } from '@/lib/fc/handler';
 import { FC_BODY_LIMIT, absolutize } from '@/lib/fc/handler';
-import { fcHandler, type FcRouteName } from '@/lib/fc/routes';
+import { FC_ACTIONS, fcHandler, type FcRouteName } from '@/lib/fc/routes';
 import { fcSignedHeaders } from '@/lib/fc/signing';
 
 const SECRET = 'c'.repeat(64);
@@ -355,6 +357,93 @@ describe('act', () => {
     spy.mockRestore();
     expect(response.status).toBe(500);
     expect(JSON.stringify(await response.json())).not.toContain('internal detail');
+  });
+});
+
+describe('complaints', () => {
+  const list = {
+    complaints: [
+      {
+        id: 'c0000000-0000-4000-8000-000000000001',
+        number: 'C-0001',
+        title: 'Water leaking from the ceiling',
+        status: 'open',
+        area: 'flat',
+        unit: 'A-101',
+        category: 'plumbing',
+        raisedAt: '2026-12-15T09:00:00Z',
+        photos: 2,
+        url: '/app/green-valley/complaints/c0000000-0000-4000-8000-000000000001',
+      },
+    ],
+    more: 0,
+  };
+
+  it('reads the member’s own complaints by default', async () => {
+    const db = fakeDb({ fc_complaints: { data: list } });
+    const response = await call('complaints', member, db);
+    expect(response.status).toBe(200);
+    const json = await response.json();
+    expect(json.complaints[0].url).toBe(`${ORIGIN}${list.complaints[0].url}`);
+    expect(db.rpc).toHaveBeenLastCalledWith('fc_complaints', {
+      p_community: COMMUNITY,
+      p_membership: MEMBER,
+      p_phone: PHONE,
+      p_scope: 'mine',
+    });
+  });
+
+  it('reads the open ones for staff, and passes a resident’s 403 on', async () => {
+    const db = fakeDb({ fc_complaints: { error: { code: '42501', message: 'not_allowed' } } });
+    const response = await call('complaints', { ...member, scope: 'open' }, db);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: 'not_allowed' });
+    expect(db.rpc).toHaveBeenLastCalledWith(
+      'fc_complaints',
+      expect.objectContaining({ p_scope: 'open' }),
+    );
+  });
+
+  it('refuses another scope or any other key, without a query', async () => {
+    for (const body of [
+      { ...member, scope: 'all' },
+      { ...member, state: 'open' },
+      { ...member, requestId: '1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a', action: 'complain' },
+    ]) {
+      const db = fakeDb({ fc_complaints: { data: list } });
+      const response = await call('complaints', body, db);
+      expect(response.status).toBe(422);
+      expect(db.rpc).not.toHaveBeenCalledWith('fc_complaints', expect.anything());
+    }
+  });
+});
+
+describe('the actions TS and SQL allow agree (amendment A2)', () => {
+  const migrations = join(__dirname, '..', '..', '..', 'supabase', 'migrations');
+
+  it('lists every FC_ACTIONS action in the last migration that defines fc_act', () => {
+    const files = readdirSync(migrations)
+      .filter((name) => name.endsWith('.sql'))
+      .sort();
+    const defining = files.filter((name) =>
+      /create (or replace )?function public\.fc_act\(/.test(
+        readFileSync(join(migrations, name), 'utf8'),
+      ),
+    );
+    const latest = readFileSync(join(migrations, defining.at(-1)!), 'utf8');
+    const body = latest.slice(latest.search(/function public\.fc_act\(/));
+    const allowed = /p_action not in\s*\(([^)]*)\)/.exec(body)![1];
+    for (const action of FC_ACTIONS) {
+      expect(allowed, action).toContain(`'${action}'`);
+      expect(body, action).toContain(`when '${action}'`);
+    }
+    expect(FC_ACTIONS).toEqual(expect.arrayContaining(['complain', 'assign_task']));
+    expect(body).toContain("set_config('app.fc_request'");
+  });
+
+  it('gives act the time to fetch a complaint’s photos', async () => {
+    const route = await import('@/app/api/fc/act/route');
+    expect(route.maxDuration).toBe(60);
   });
 });
 
