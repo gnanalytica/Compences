@@ -453,7 +453,7 @@ always the link's own; nothing in a body can name another.
 | `POST /api/fc/todo`     | staff, committee      | counts and up to 15 items waiting in the to-do list                                                        |
 | `POST /api/fc/money`    | committee             | the society's balance and each event's raised, spent, pending and available                                |
 | `POST /api/fc/act`      | depends on the action | `{ok: true, result, url?}`; see below                                                                      |
-| `POST /api/fc/flats`    | Field Companion       | `{flats: [{id, block, number, propalanceUnitId?}]}`; see below                                             |
+| `POST /api/fc/flats`    | Field Companion       | `{flats: [{id, block, number, propalanceUnitId?}], next?}`; see below                                      |
 | `POST /api/fc/unlink`   | Field Companion       | `{unlinked: true}`                                                                                         |
 
 Amounts are in paise. Links (`url`, `appUrl`) are absolute. `receiptNo` is a
@@ -468,13 +468,29 @@ resident is not told about, and cannot update, a task on an event still being
 drawn up.
 
 `/api/fc/flats` lists the linked society's flats for Field Companion's setup
-directory (suite contract v1, section 5). The body is `{}` or `{ref}`;
-anything else is `422 {"error":"invalid"}`, since the signature does not
-cover the path. Each flat is `{id, block, number}`, with `block` null for a
-flat without a tower, plus `propalanceUnitId` (Propalance's id for the unit)
-only when the flat came from a builder's handover that carried one. At most
-1,500 flats, ordered by tower, then number, then id, which keeps the answer
-under Field Companion's 256 KB cap on a Compences answer.
+directory (suite contract v1, section 5), one page at a time. The body is
+exactly `{"list": "flats"}`, plus `"after": "<next>"` for every page after the
+first; anything else, `{}` included, is `422 {"error":"invalid"}`. The
+signature does not cover the path, so each route's body must be its own:
+`{}` is unlink's, and a flats body is refused by every other route. Never
+send a bare `{}` here.
+
+Each flat is `{id, block, number}`, with `block` null for a flat without a
+tower, plus `propalanceUnitId` (Propalance's id for the unit) when the flat
+has one; the key is absent, not null, when it does not. Flats come in id
+order. A page holds at most 500 flats and stops early once it nears 200 KB,
+so it stays under Field Companion's 256 KB cap on a Compences answer even
+with long names in any script. `next` is there when more flats remain: send
+it back as `after` for the next page, until an answer comes without `next`.
+A flat added, renamed or removed between pages does not repeat or shift the
+others.
+
+`propalanceUnitId` is the society's claim, not proof. A builder's handover
+sets it, but the committee may also write it to any flat of its own society.
+Field Companion should match it only against units that its own org's
+Propalance link sent, and never use it to reach a unit outside that org.
+A society set up from a handover before 1214.0500 has no ids on its flats.
+Its code is used up, so v1 has no way to fetch them again.
 
 `/api/fc/act` takes `{ref, phone, requestId, action, ...}`. `requestId` is a
 UUID; a repeat returns the first answer instead of acting twice.
