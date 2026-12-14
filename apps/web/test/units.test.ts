@@ -54,6 +54,17 @@ describe('adding flats, the one path every list goes through', () => {
     expect(inserts[0]).toHaveLength(2);
   });
 
+  it('writes a handed-over flat’s Propalance unit id with it', async () => {
+    const { client, inserts } = fakeClient([]);
+    const unitId = '6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d';
+    await insertMissingFlats(client, COMMUNITY, [
+      { ...flat('A', '1'), propalance_unit_id: unitId },
+    ]);
+    expect(inserts).toEqual([
+      [{ ...flat('A', '1'), propalance_unit_id: unitId, community_id: COMMUNITY }],
+    ]);
+  });
+
   it('writes in batches of 500', async () => {
     const { client, inserts } = fakeClient([]);
     const rows = Array.from({ length: 1201 }, (_, i) => flat('A', String(i + 1)));

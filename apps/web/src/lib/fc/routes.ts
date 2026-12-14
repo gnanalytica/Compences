@@ -120,9 +120,34 @@ export const fcRoutes = {
   },
 
   /**
-   * Field Companion only ever signs `{}` for this. Anything else is some
-   * other signed request replayed here (the signature does not cover the
-   * path), and is refused before the link is touched.
+   * One page of the society's flats for Field Companion's setup directory
+   * (contract v1, section 5): `{flats: [{id, block, number,
+   * propalanceUnitId?}], next?}`, in id order. The society is the link's own.
+   *
+   * The body is exactly `{"list": "flats"}`, plus `"after": next` for the
+   * pages after the first. The signature does not cover the path, so the
+   * body must say which route it is for: `{}` is unlink's, and a body with a
+   * phone is a member read's. Anything else is refused before any query.
+   */
+  flats: async ({ db, link, body }: FcContext) => {
+    const { list, after, ...rest } = body;
+    if (list !== 'flats' || Object.keys(rest).length) {
+      throw invalid('The body must be {"list": "flats", "after"?: next}');
+    }
+    if (after !== undefined && (typeof after !== 'string' || !UUID.test(after))) {
+      throw invalid('after must be the next of the page before');
+    }
+    return fcCall(db, 'fc_flats', {
+      p_community: link.communityId,
+      ...(after ? { p_after: after.toLowerCase() } : {}),
+    });
+  },
+
+  /**
+   * Field Companion only ever signs `{}` for this, and no other route takes
+   * `{}`. Anything else is some other signed request replayed here (the
+   * signature does not cover the path), and is refused before the link is
+   * touched.
    */
   unlink: async ({ db, link, body }: FcContext) => {
     if (Object.keys(body).length !== 0) throw new FcError(422, 'invalid');
