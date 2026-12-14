@@ -13,9 +13,13 @@
 --      +910…, which is no Indian number and never equals what WhatsApp sends.
 --
 --   2. A trunk zero with no country code. The phone app's join form sent
---      "0…" as typed; app.e164 returned null for it, so adopt_claimed_phone
---      (0917.0100) quietly left that member's profile without a phone. Old
+--      "0…" as typed; request_to_join stores it as claimed_phone, and
+--      adopt_claimed_phone (0917.0100) ran it through app.e164, which said
+--      null, so that member's profile was quietly left without a phone. Old
 --      builds still send it, so the fix has to be here, not only in the app.
+--      This fixes requests filed from now on. Requests already filed are not
+--      re-read: filling an empty profile is not this migration's job, and
+--      those members are asked for a phone by the apps instead.
 --
 -- This widens app.e164 to read both, plus "00" for "+" and dots as separators,
 -- and then rewrites the profiles whose stored number it now reads

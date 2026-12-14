@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, View } from 'react-native';
 import { router, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { normalisePhone } from '@compences/core';
+import { useAppRelease } from '../lib/app-release';
 import { useAuth } from '../lib/auth';
 import { supabase } from '../lib/supabase';
 import { useTheme } from '../lib/use-theme';
@@ -27,12 +28,21 @@ import { ErrorText } from './admin-ui';
 export function PhoneGate() {
   const { user, memberships, loading, hasPhone, refresh, signOut } = useAuth();
   const pathname = usePathname();
+  const { status } = useAppRelease();
   const visible =
     !loading &&
+    // A build too old to work shows UpdateGate instead; one gate at a time.
+    status !== 'unsupported' &&
     Boolean(user) &&
     memberships.length > 0 &&
     hasPhone === false &&
     pathname !== '/delete-account';
+
+  // Close anything already presented over the stack, such as Contribute, so
+  // nothing is left open behind the step.
+  useEffect(() => {
+    if (visible && router.canDismiss()) router.dismissAll();
+  }, [visible]);
 
   return (
     <Modal
