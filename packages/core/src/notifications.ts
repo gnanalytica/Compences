@@ -51,6 +51,12 @@ export function notificationWebPath(data: NotificationData | null | undefined): 
     // Something a neighbour reported, for staff and the committee to decide.
     case 'reports':
       return `${base}/admin/reports`;
+    // A new complaint (1215.0100): only staff and the committee are told, and
+    // they work it from the admin page.
+    case 'complaint': {
+      const complaint = typeof data?.complaintId === 'string' ? data.complaintId : null;
+      return complaint ? `${base}/admin/complaints/${complaint}` : `${base}/admin/complaints`;
+    }
     case 'join':
       return '/onboarding';
     default:

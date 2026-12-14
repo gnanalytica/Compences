@@ -30,6 +30,15 @@ describe('notification targets', () => {
     expect(notificationAppRoute({ screen: 'todo' })).toBe('/manage');
   });
 
+  it('takes staff to the complaint a new-complaint notice is about', () => {
+    expect(
+      notificationWebPath({ screen: 'complaint', community_slug: 'wc', complaintId: 'c1' }),
+    ).toBe('/app/wc/admin/complaints/c1');
+    expect(notificationWebPath({ screen: 'complaint', community_slug: 'wc' })).toBe(
+      '/app/wc/admin/complaints',
+    );
+  });
+
   it('opens the right app screen', () => {
     expect(notificationAppRoute({ screen: 'payments' })).toBe('/admin/payments');
     expect(notificationAppRoute({ screen: 'event', event_slug: 'diwali' })).toBe('/event/diwali');

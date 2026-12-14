@@ -15,6 +15,7 @@ class Redirected extends Error {}
 
 const auth = vi.hoisted(() => ({
   requireCapability: vi.fn(),
+  requireCommunity: vi.fn(),
   requireUser: vi.fn(),
 }));
 const linkStore = vi.hoisted(() => ({ liveFcLinkStore: vi.fn() }));
@@ -38,6 +39,7 @@ beforeEach(() => {
   vi.stubEnv('FIELD_COMPANION_URL', 'https://fc.example.test');
   vi.stubEnv('PROPALANCE_URL', 'https://pl.example.test');
   auth.requireCapability.mockRejectedValue(new Redirected('not committee'));
+  auth.requireCommunity.mockRejectedValue(new Redirected('not a member'));
   auth.requireUser.mockRejectedValue(new Redirected('signed out'));
 });
 
@@ -389,5 +391,123 @@ describe('unlinking says when it could not unlink', () => {
       await import('@/app/app/[community]/admin/integrations/actions');
     const state = await unlinkFieldCompanion({}, form({ slug: 'arkala-heights' }));
     expect(state.error).toBe('Could not unlink, please try again.');
+  });
+});
+
+describe('complaints from the web: the door before the database', () => {
+  const COMPLAINT = 'c0000000-0000-4000-8000-000000000001';
+  const STAFF = 'e3000000-0000-4000-8000-000000000008';
+
+  it('turns away anyone without events:manage before assigning or moving a complaint', async () => {
+    const { assignComplaint, setComplaintStatus } =
+      await import('@/app/app/[community]/admin/complaints/actions');
+    await expect(
+      assignComplaint({}, form({ slug: 'green-valley', complaint_id: COMPLAINT, assignee: STAFF })),
+    ).rejects.toBeInstanceOf(Redirected);
+    await expect(
+      setComplaintStatus(
+        {},
+        form({ slug: 'green-valley', complaint_id: COMPLAINT, status: 'resolved' }),
+      ),
+    ).rejects.toBeInstanceOf(Redirected);
+    expect(auth.requireCapability).toHaveBeenCalledWith('green-valley', 'events:manage');
+    expect(supabase.getSupabase).not.toHaveBeenCalled();
+  });
+
+  it('turns away somebody who is not a member before closing anything', async () => {
+    const { closeComplaint } = await import('@/app/app/[community]/complaints/actions');
+    await expect(
+      closeComplaint({}, form({ slug: 'green-valley', complaint_id: COMPLAINT })),
+    ).rejects.toBeInstanceOf(Redirected);
+    expect(supabase.getSupabase).not.toHaveBeenCalled();
+  });
+
+  it('assigns through assign_complaint, and "nobody" hands it back', async () => {
+    auth.requireCapability.mockResolvedValue({});
+    const db = fakeSupabase({});
+    supabase.getSupabase.mockResolvedValue(db);
+    const { assignComplaint } = await import('@/app/app/[community]/admin/complaints/actions');
+    expect(
+      await assignComplaint(
+        {},
+        form({ slug: 'green-valley', complaint_id: COMPLAINT, assignee: STAFF }),
+      ),
+    ).toEqual({ success: 'Assigned.' });
+    expect(db.rpc).toHaveBeenLastCalledWith('assign_complaint', {
+      p_complaint: COMPLAINT,
+      p_assignee: STAFF,
+    });
+    await assignComplaint(
+      {},
+      form({ slug: 'green-valley', complaint_id: COMPLAINT, assignee: '' }),
+    );
+    expect(db.rpc).toHaveBeenLastCalledWith('assign_complaint', {
+      p_complaint: COMPLAINT,
+      p_assignee: null,
+    });
+  });
+
+  it('refuses a status or an id that is not one, without asking the database', async () => {
+    auth.requireCapability.mockResolvedValue({});
+    const db = fakeSupabase({});
+    supabase.getSupabase.mockResolvedValue(db);
+    const { setComplaintStatus, assignComplaint } =
+      await import('@/app/app/[community]/admin/complaints/actions');
+    expect(
+      (
+        await setComplaintStatus(
+          {},
+          form({ slug: 'green-valley', complaint_id: COMPLAINT, status: 'fixed' }),
+        )
+      ).error,
+    ).toBeTruthy();
+    expect(
+      (
+        await assignComplaint(
+          {},
+          form({ slug: 'green-valley', complaint_id: 'x', assignee: STAFF }),
+        )
+      ).error,
+    ).toBeTruthy();
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+
+  it('moves a complaint on with its note, and shows the database’s refusal', async () => {
+    auth.requireCapability.mockResolvedValue({});
+    const db = fakeSupabase({ set_complaint_status: { error: { code: '42501', message: 'no' } } });
+    supabase.getSupabase.mockResolvedValue(db);
+    const { setComplaintStatus } = await import('@/app/app/[community]/admin/complaints/actions');
+    const state = await setComplaintStatus(
+      {},
+      form({
+        slug: 'green-valley',
+        complaint_id: COMPLAINT,
+        status: 'in_progress',
+        note: ' Plumber booked ',
+      }),
+    );
+    expect(db.rpc).toHaveBeenCalledWith('set_complaint_status', {
+      p_complaint: COMPLAINT,
+      p_status: 'in_progress',
+      p_note: 'Plumber booked',
+    });
+    expect(state.error).toMatch(/permission/);
+  });
+
+  it('lets whoever raised it close it, through set_complaint_status', async () => {
+    auth.requireCommunity.mockResolvedValue({});
+    const db = fakeSupabase({});
+    supabase.getSupabase.mockResolvedValue(db);
+    const { closeComplaint } = await import('@/app/app/[community]/complaints/actions');
+    expect(
+      await closeComplaint({}, form({ slug: 'green-valley', complaint_id: COMPLAINT })),
+    ).toEqual({
+      success: 'Closed.',
+    });
+    expect(db.rpc).toHaveBeenCalledWith('set_complaint_status', {
+      p_complaint: COMPLAINT,
+      p_status: 'closed',
+      p_note: undefined,
+    });
   });
 });

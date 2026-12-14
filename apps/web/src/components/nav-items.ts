@@ -4,6 +4,7 @@ import {
   ClipboardCheck,
   LayoutDashboard,
   Lightbulb,
+  MessageSquareWarning,
   Plus,
   Scale,
   Settings2,
@@ -33,8 +34,8 @@ export type NavItem = {
 };
 
 /**
- * Residents see Home, Events, People, Money, Ideas, Marketplace and Me. Staff add a Manage
- * group with their To do queue, events and the bank reconciliation; the
+ * Residents see Home, Events, People, Money, Ideas, My complaints, Marketplace and Me. Staff
+ * add a Manage group with their To do queue, events, complaints and the bank reconciliation; the
  * committee also gets Society settings. Notifications and personal settings
  * live in the profile menu.
  *
@@ -56,6 +57,9 @@ export function navItems(slug: string): { section: string; items: NavItem[] }[] 
         { href: `${base}/people`, label: 'People', icon: Users },
         { href: `${base}/money`, label: 'Money', icon: Wallet, primary: true },
         { href: `${base}/suggest`, label: 'Ideas', icon: Lightbulb },
+        // What the member, or their flat, raised. Raising is on WhatsApp for
+        // now; the society's complaints are under Manage.
+        { href: `${base}/complaints`, label: 'My complaints', icon: MessageSquareWarning },
         // Everyone may look; posting and reviewing are for residents and the
         // committee, which the page decides, not the nav.
         { href: `${base}/market`, label: 'Marketplace', icon: Store },
@@ -76,6 +80,12 @@ export function navItems(slug: string): { section: string; items: NavItem[] }[] 
           href: `${base}/admin`,
           label: 'Events',
           icon: CalendarCog,
+          capability: 'events:manage',
+        },
+        {
+          href: `${base}/admin/complaints`,
+          label: 'Complaints',
+          icon: MessageSquareWarning,
           capability: 'events:manage',
         },
         {

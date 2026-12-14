@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   Flag,
   Library,
+  MessageSquareWarning,
   Scale,
   Send,
   Settings2,
@@ -59,6 +60,12 @@ export default async function ManagePage(props: PageProps<'/app/[community]/mana
 
   // Each row carries the capability its page checks, so it is never an
   // invitation to somewhere that will turn you away.
+  rows.push({
+    href: `${base}/admin/complaints`,
+    label: 'Complaints',
+    detail: 'What residents raised, who has each one, and where it stands',
+    icon: MessageSquareWarning,
+  });
   if (can(role, 'reports:review')) {
     rows.push({
       href: `${base}/admin/reports`,
