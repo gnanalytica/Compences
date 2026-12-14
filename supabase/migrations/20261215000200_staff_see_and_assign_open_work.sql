@@ -7,7 +7,8 @@
 --
 --   · fc_tasks (C1): the open event tasks (todo, in progress, blocked, on an
 --     event that is not over) and the open complaints (open, in progress),
---     200 to a page in id order, with who holds each; and the staff and the
+--     200 to a page in id order, with who holds each and, for a complaint,
+--     its place (the flat, or where it is); and the staff and the
 --     committee who can be given one, with their phones, so Field Companion
 --     can match them to its own people. Staff and the committee only.
 --   · fc_act action 'assign_task' (C2): hands a task or a complaint to one
@@ -50,16 +51,18 @@ begin
 
   with work as (
     select t.id, 'task'::text as kind, e.id as event_id, e.name as event_name,
-           t.name as title, t.status::text as status, t.due_on, t.assignee_id, t.updated_at,
-           v_base || '/admin/events/' || e.slug as url
+           t.name as title, null::text as place, t.status::text as status, t.due_on,
+           t.assignee_id, t.updated_at, v_base || '/admin/events/' || e.slug as url
       from public.event_tasks t
       join public.events e on e.id = t.event_id
      where t.community_id = p_community
        and t.status in ('todo', 'in_progress', 'blocked')
        and e.status not in ('completed', 'cancelled')
     union all
+    -- A complaint's place is its flat's label, or where in the society it is.
     select c.id, 'complaint', null::uuid, null::text,
-           app.complaint_label(c.number) || ' · ' || c.title, c.status::text, null::date,
+           app.complaint_label(c.number) || ' · ' || c.title,
+           coalesce(app.flat_label(c.unit_id), c.location), c.status::text, null::date,
            c.assignee_id, c.updated_at, v_base || '/admin/complaints/' || c.id
       from public.complaints c
      where c.community_id = p_community
@@ -80,6 +83,7 @@ begin
            'eventId', k.event_id,
            'eventName', app.fc_clip(k.event_name, 200),
            'title', app.fc_clip(k.title, 200),
+           'place', app.fc_clip(k.place, 200),
            'status', k.status,
            'dueOn', k.due_on,
            'assigneeRef', case when m.id is not null then 'm:' || m.id end,

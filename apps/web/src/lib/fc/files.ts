@@ -247,7 +247,11 @@ async function fetchChecked(ref: FileRef, options: FetchFcFileOptions): Promise<
   return { bytes, contentType: type, ext: EXT[type] ?? 'bin' };
 }
 
-/** Runs `work` over `items`, at most `limit` at a time, keeping their order. */
+/**
+ * Runs `work` over `items`, at most `limit` at a time, keeping their order.
+ * Once one throws, no further item is started (those already running finish)
+ * and the first error is thrown.
+ */
 export async function inBatches<T, R>(
   items: readonly T[],
   limit: number,
@@ -255,10 +259,16 @@ export async function inBatches<T, R>(
 ): Promise<R[]> {
   const results: R[] = new Array(items.length);
   let next = 0;
+  let failed = false;
   const run = async () => {
-    while (next < items.length) {
+    while (!failed && next < items.length) {
       const index = next++;
-      results[index] = await work(items[index], index);
+      try {
+        results[index] = await work(items[index], index);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));

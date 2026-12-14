@@ -441,22 +441,22 @@ society, that the member's profile phone still equals `phone`, and reads the
 role fresh. Any mismatch is `403 {"error":"not_allowed"}`. The society is
 always the link's own; nothing in a body can name another.
 
-| Route                     | Who                                  | Answers with                                                                                               |
-| ------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `POST /api/fc/identify`   | Field Companion                      | `{people: [{ref, name, role, flat, society}]}` for `{phone}`; a phone two profiles claim names nobody      |
-| `POST /api/fc/me`         | any member                           | `{ref, name, role, flat, society, timezone, appUrl, flats: [{id, label}]}`                                 |
-| `POST /api/fc/overview`   | any member                           | upcoming events with their money, the latest notices the role may see, open counts                         |
-| `POST /api/fc/event`      | any member                           | one event (`eventId`: id or slug): tasks, activities, volunteer roles; drafts only for staff and committee |
-| `POST /api/fc/mine`       | any member                           | the member's own contributions, tasks, sign-ups and volunteering                                           |
-| `POST /api/fc/market`     | any member                           | up to 10 listings for `{query, category}`                                                                  |
-| `POST /api/fc/polls`      | any member                           | open polls with a link; never a tally, never a vote                                                        |
-| `POST /api/fc/todo`       | staff, committee                     | counts and up to 15 items waiting in the to-do list, open complaints (`complaint_open`) included           |
-| `POST /api/fc/complaints` | any member; `open`: staff, committee | `{complaints: [...], more}`; see below                                                                     |
-| `POST /api/fc/tasks`      | staff, committee                     | the open work and who can take it (dispatch C1); see below                                                 |
-| `POST /api/fc/money`      | committee                            | the society's balance and each event's raised, spent, pending and available                                |
-| `POST /api/fc/act`        | depends on the action                | `{ok: true, result, url?}`; see below                                                                      |
-| `POST /api/fc/flats`      | Field Companion                      | `{flats: [{id, block, number, propalanceUnitId?}], next?}`; see below                                      |
-| `POST /api/fc/unlink`     | Field Companion                      | `{unlinked: true}`                                                                                         |
+| Route                     | Who                                  | Answers with                                                                                                                  |
+| ------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/fc/identify`   | Field Companion                      | `{people: [{ref, name, role, flat, society}]}` for `{phone}`; a phone two profiles claim names nobody                         |
+| `POST /api/fc/me`         | any member                           | `{ref, name, role, flat, society, timezone, appUrl, flats: [{id, label}]}`                                                    |
+| `POST /api/fc/overview`   | any member                           | upcoming events with their money, the latest notices the role may see, open counts                                            |
+| `POST /api/fc/event`      | any member                           | one event (`eventId`: id or slug): tasks, activities, volunteer roles; drafts only for staff and committee                    |
+| `POST /api/fc/mine`       | any member                           | the member's own contributions, tasks, sign-ups and volunteering                                                              |
+| `POST /api/fc/market`     | any member                           | up to 10 listings for `{query, category}`                                                                                     |
+| `POST /api/fc/polls`      | any member                           | open polls with a link; never a tally, never a vote                                                                           |
+| `POST /api/fc/todo`       | staff, committee                     | counts and up to 15 items waiting in the to-do list; open complaints (`complaint_open`) fill the places the other kinds leave |
+| `POST /api/fc/complaints` | any member; `open`: staff, committee | `{complaints: [...], more}`; see below                                                                                        |
+| `POST /api/fc/tasks`      | staff, committee                     | the open work and who can take it (dispatch C1); see below                                                                    |
+| `POST /api/fc/money`      | committee                            | the society's balance and each event's raised, spent, pending and available                                                   |
+| `POST /api/fc/act`        | depends on the action                | `{ok: true, result, url?}`; see below                                                                                         |
+| `POST /api/fc/flats`      | Field Companion                      | `{flats: [{id, block, number, propalanceUnitId?}], next?}`; see below                                                         |
+| `POST /api/fc/unlink`     | Field Companion                      | `{unlinked: true}`                                                                                                            |
 
 Amounts are in paise. Links (`url`, `appUrl`) are absolute. `receiptNo` is a
 string. Every text is cut to Field Companion's limit counted in UTF-16 units
@@ -588,7 +588,7 @@ staff and the committee (a resident gets 403):
 
 ```
 { "tasks": [ { "id", "kind": "task" | "complaint", "eventId" | null, "eventName" | null,
-               "title", "status", "dueOn" | null, "assigneeRef": "m:…" | null,
+               "title", "place" | null, "status", "dueOn" | null, "assigneeRef": "m:…" | null,
                "assigneeName" | null, "assigneePhone" | null, "updatedAt", "url" } ],
   "people": [ { "ref": "m:…", "name", "phone", "role": "staff" | "committee" } ],
   "next"?: "<id>" }
@@ -596,7 +596,9 @@ staff and the committee (a resident gets 403):
 
 Tasks are event tasks in `todo`, `in_progress` or `blocked` on an event that
 is not completed or cancelled; complaints are `open` or `in_progress` (their
-title starts with the number). Up to 200 a page, in id order; send `next`
+title starts with the number). A complaint's `place` is its flat's label
+(`"B-304"`) or the location it gives, else null; a task's is null. Up to 200
+a page, in id order; send `next`
 back as `after` for the next page. `people` is the staff and the committee
 with a phone.
 

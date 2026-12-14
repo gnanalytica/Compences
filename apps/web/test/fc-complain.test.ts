@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchFcFile, mediaOrigins, parseFileRefs, sniff } from '@/lib/fc/files';
+import { fetchFcFile, inBatches, mediaOrigins, parseFileRefs, sniff } from '@/lib/fc/files';
 import {
   COMMUNITY,
   MEDIA,
@@ -239,6 +239,36 @@ describe('fetchFcFile (§9.1)', () => {
   });
 });
 
+describe('inBatches', () => {
+  it('keeps the order and runs at most the limit at a time', async () => {
+    let running = 0;
+    let most = 0;
+    const out = await inBatches([3, 1, 2, 0], 2, async (n, i) => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, n));
+      running -= 1;
+      return `${i}:${n}`;
+    });
+    expect(out).toEqual(['0:3', '1:1', '2:2', '3:0']);
+    expect(most).toBe(2);
+  });
+
+  it('starts nothing more once one has failed', async () => {
+    const started: number[] = [];
+    const run = inBatches([0, 1, 2, 3, 4], 2, async (n) => {
+      started.push(n);
+      if (n === 0) throw new Error('store failed');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return n;
+    });
+    await expect(run).rejects.toThrow('store failed');
+    // Let the one already running finish, then look.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(started).toEqual([0, 1]);
+  });
+});
+
 describe('act complain', () => {
   function photos(count: number) {
     const files = new Map<string, Uint8Array>();
@@ -467,6 +497,30 @@ describe('act complain', () => {
     const response = await call('act', complaint({ photos: refs }), db, { storage, fetch });
     expect(response.status).toBe(500);
     expect(db.rpc).not.toHaveBeenCalledWith('fc_act', expect.anything());
+  });
+
+  it('counts a failed upload as stored when the same bytes are already at its path', async () => {
+    const { refs, fetch, files } = photos(1);
+    const storage = fakeStorage({ [pathOf(0)]: files.get(refs[0].url)!.byteLength });
+    storage.upload.mockResolvedValue('failed');
+    const db = fakeDb({ fc_act: { data: recorded } });
+    const response = await call('act', complaint({ photos: refs }), db, { storage, fetch });
+    expect(response.status).toBe(200);
+    expect(storage.size).toHaveBeenCalledWith(pathOf(0));
+  });
+
+  it('answers 500 for a failed upload with nothing at its path, and stops storing the rest', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { refs, fetch } = photos(4);
+    const storage = fakeStorage();
+    storage.upload.mockResolvedValueOnce('failed');
+    const db = fakeDb({ fc_act: { data: recorded } });
+    const response = await call('act', complaint({ photos: refs }), db, { storage, fetch });
+    expect(response.status).toBe(500);
+    expect(db.rpc).not.toHaveBeenCalledWith('fc_act', expect.anything());
+    // Once one has failed, the photos not yet started are left alone.
+    expect(storage.upload.mock.calls.length).toBeLessThan(4);
+    spy.mockRestore();
   });
 
   it('removes the stored photos when the complaint is refused (another family’s flat: 404)', async () => {

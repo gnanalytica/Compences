@@ -590,8 +590,15 @@ select test.eq(
 select test.eq(
   (select string_agg(k, ',' order by k collate "C")
      from jsonb_object_keys(:'board'::jsonb #> '{tasks,0}') k),
-  'assigneeName,assigneePhone,assigneeRef,dueOn,eventId,eventName,id,kind,status,title,updatedAt,url',
-  'an item has the contract''s keys');
+  'assigneeName,assigneePhone,assigneeRef,dueOn,eventId,eventName,id,kind,place,status,title,updatedAt,url',
+  'an item has the contract''s keys, and a place');
+select test.eq(
+  (select string_agg(split_part(x ->> 'title', ' · ', 1) || '@' || coalesce(x ->> 'place', '-'), ','
+                     order by x ->> 'title')
+     from jsonb_array_elements(:'board'::jsonb -> 'tasks') x),
+  'C-0002@A-1,C-0003@B-2,C-0004@Lift B, 3rd floor,C-0005@A-2,C-0006@Pool,C-0007@A-1,'
+  || 'Hang the lights@-',
+  'a complaint''s place is its flat, or where it is; a task has none');
 select test.eq(
   (select string_agg(x ->> 'name' || ':' || (x ->> 'role') || ':' || (x ->> 'phone'), ','
                      order by x ->> 'name')
@@ -725,3 +732,69 @@ select test.ok(
     'public.fc_act(uuid,uuid,text,uuid,text,jsonb)'::regprocedure)) > 0,
   'and still tells the action its request id');
 select test.eq(app.complaint_label(12345), 'C-12345', 'a society past C-9999 keeps counting');
+
+-- ---------------------------------------------------------------------------
+-- A complaint whose raiser has gone
+-- ---------------------------------------------------------------------------
+-- When the raiser's membership is deleted, raised_by is set null. Another
+-- occupant of the flat still sees the complaint, but may not close it.
+select test.act_as('e1000000-0000-4000-8000-000000000001');
+select public.raise_complaint('e2000000-0000-4000-8000-000000000001', 'flat', null, null,
+  'water', 'No water since morning', null, '{}') as orphan \gset
+reset role;
+update public.complaints set raised_by = null where id = :'orphan';
+select test.act_as('e1000000-0000-4000-8000-000000000006');
+select test.eq(test.visible(format($q$select 1 from public.complaints where id = %L$q$, :'orphan')),
+  1::bigint, 'the flat''s other occupant sees a complaint whose raiser has gone');
+select test.eq(
+  test.state_of(format($q$select public.set_complaint_status(%L, 'closed', null)$q$, :'orphan')),
+  '42501', 'but may not close it, since she did not raise it');
+reset role;
+select test.eq((select status::text from public.complaints where id = :'orphan'), 'open',
+  'and it stays open');
+select test.act_as('e1000000-0000-4000-8000-000000000002');
+select public.set_complaint_status(:'orphan', 'closed', 'Raiser has left');
+reset role;
+select test.eq((select status::text from public.complaints where id = :'orphan'), 'closed',
+  'staff still may');
+
+-- ---------------------------------------------------------------------------
+-- fc_todo keeps at most 15 items, and complaints never push the others out
+-- ---------------------------------------------------------------------------
+-- A day old, so every open complaint above is newer than these.
+insert into auth.users (id, email, raw_user_meta_data)
+select ('e1000000-0000-4000-8000-0000000001' || lpad(n::text, 2, '0'))::uuid,
+       'cp-joiner-' || n || '@example.com', jsonb_build_object('full_name', 'Joiner ' || n)
+  from generate_series(1, 15) n;
+insert into public.join_requests (community_id, user_id, claimed_name, created_at)
+select 'e2000000-0000-4000-8000-000000000001',
+       ('e1000000-0000-4000-8000-0000000001' || lpad(n::text, 2, '0'))::uuid,
+       'Joiner ' || n, now() - interval '1 day'
+  from generate_series(1, 14) n;
+
+set role service_role;
+select public.fc_todo(:one, :sunil, '+15555550132') as todo14 \gset
+select test.eq(
+  (select count(*) filter (where i ->> 'kind' = 'join_request') || '/'
+          || count(*) filter (where i ->> 'kind' = 'complaint_open') || '/' || count(*)
+     from jsonb_array_elements(:'todo14'::jsonb -> 'items') i),
+  '14/1/15', 'with 14 other items, one place is left for the newest open complaint');
+select test.eq(:'todo14'::jsonb #>> '{items,0,kind}', 'complaint_open',
+  'and the list is still newest first');
+reset role;
+
+insert into public.join_requests (community_id, user_id, claimed_name, created_at)
+values ('e2000000-0000-4000-8000-000000000001', 'e1000000-0000-4000-8000-000000000115',
+        'Joiner 15', now() - interval '1 day');
+set role service_role;
+select public.fc_todo(:one, :sunil, '+15555550132') as todo15 \gset
+select test.eq(
+  (select count(*) filter (where i ->> 'kind' = 'join_request') || '/'
+          || count(*) filter (where i ->> 'kind' = 'complaint_open') || '/' || count(*)
+     from jsonb_array_elements(:'todo15'::jsonb -> 'items') i),
+  '15/0/15', 'with 15, the items are what they were before complaints, newer complaints or not');
+select test.eq((:'todo15'::jsonb ->> 'joinRequests')::int, 15, 'and the counts are unchanged');
+reset role;
+
+delete from public.join_requests where user_id::text like 'e1000000-0000-4000-8000-0000000001%';
+delete from auth.users where id::text like 'e1000000-0000-4000-8000-0000000001%';

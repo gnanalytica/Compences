@@ -9,7 +9,7 @@ import { COMMUNITY, MEMBER, ORIGIN, PHONE, call, fakeDb, member } from './fc-kit
 
 const NEXT = 'e6000000-0000-4000-8000-000000000001';
 
-/** The §10 C1 example answer. */
+/** The §10 C1 example answer, with the §7 `place` (a flat's label or a location). */
 const board = {
   tasks: [
     {
@@ -18,6 +18,7 @@ const board = {
       eventId: 'e5000000-0000-4000-8000-000000000001',
       eventName: 'Diwali lights',
       title: 'Hang the lights',
+      place: null,
       status: 'todo',
       dueOn: '2026-12-20',
       assigneeRef: null,
@@ -32,6 +33,7 @@ const board = {
       eventId: null,
       eventName: null,
       title: 'C-0002 · Lift B stuck',
+      place: 'Lift B, 3rd floor',
       status: 'open',
       dueOn: null,
       assigneeRef: `m:${MEMBER}`,
@@ -53,6 +55,7 @@ describe('tasks (C1)', () => {
     const json = await response.json();
     expect(Object.keys(json).sort()).toEqual(['next', 'people', 'tasks']);
     expect(json.tasks[1].url).toBe(`${ORIGIN}${board.tasks[1].url}`);
+    expect(json.tasks[1].place).toBe('Lift B, 3rd floor');
     expect(Object.keys(json.tasks[0]).sort()).toEqual(Object.keys(board.tasks[0]).sort());
     expect(db.rpc).toHaveBeenLastCalledWith('fc_tasks', {
       p_community: COMMUNITY,

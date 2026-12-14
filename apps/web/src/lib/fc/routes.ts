@@ -172,11 +172,9 @@ async function complain(
       const path = `${context.link.communityId}/complaints/${requestId}/${index}.${file.ext}`;
       const outcome = await target.upload(path, file.bytes, file.contentType);
       // A retry finds what an earlier attempt stored: the same bytes, by path
-      // and size, count as stored once.
-      if (
-        outcome === 'failed' ||
-        (outcome === 'exists' && (await target.size(path)) !== file.bytes.byteLength)
-      ) {
+      // and size, count as stored once. A failed upload is checked the same
+      // way, so a duplicate that Storage words differently is not a 500.
+      if (outcome !== 'stored' && (await target.size(path)) !== file.bytes.byteLength) {
         console.error('[fc] could not store a complaint photo', ref.fcMediaId);
         throw new FcError(500, 'server_error', 'Something went wrong');
       }

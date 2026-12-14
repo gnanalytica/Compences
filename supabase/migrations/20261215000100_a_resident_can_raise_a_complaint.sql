@@ -747,7 +747,10 @@ begin
                'amountPaise', case when i.amount is null then null else app.fc_paise(i.amount) end,
                'eventName', app.fc_clip(i.event_name, 300), 'url', i.url)
                order by i.created_at desc)
-        from (select * from items order by created_at desc limit 15) i
+        -- The kinds that were here before complaints keep their places;
+        -- complaints take the places left over (the list stays at 15).
+        from (select * from items
+               order by (kind = 'complaint_open'), created_at desc limit 15) i
     ), '[]'::jsonb))
   into v_result
   from items;
@@ -914,8 +917,10 @@ begin
   if length(v_note) > 1000 then
     raise exception 'The note is longer than 1000 characters' using errcode = '22023';
   end if;
+  -- raised_by is null once the raiser's membership is gone: then only staff
+  -- and the committee may move it, never another occupant of the flat.
   if not app.is_staff(v_row.community_id)
-     and not (v_row.raised_by = v_me and v_status = 'closed') then
+     and not (coalesce(v_row.raised_by = v_me, false) and v_status = 'closed') then
     raise exception 'Only staff and the committee can change a complaint; you can close your own'
       using errcode = '42501';
   end if;
