@@ -45,6 +45,31 @@ export async function updateProfile(_prev: ActionState, formData: FormData): Pro
 }
 
 /**
+ * The phone step every member without a phone number sees (see
+ * PhoneRequired in the community layout). Required here, unlike the profile
+ * form, because asking for it is the whole point of the step.
+ */
+export async function savePhone(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  const slug = String(formData.get('slug') ?? '');
+
+  const parsed = z.object({ phone: residentPhoneSchema }).safeParse({
+    phone: formData.get('phone'),
+  });
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+
+  const supabase = await getSupabase();
+  const { error } = await supabase
+    .from('profiles')
+    .update({ phone: parsed.data.phone })
+    .eq('id', user.id);
+  if (error) return { error: friendlyDbError(error) };
+
+  revalidatePath(`/app/${slug}`, 'layout');
+  return { ...EMPTY_STATE, success: 'Saved.' };
+}
+
+/**
  * Deletes the signed-in account, then signs the browser out of what is left.
  *
  * Both stores require this path to exist before they will take the app at all,

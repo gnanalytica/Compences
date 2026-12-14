@@ -79,6 +79,12 @@ type AuthValue = {
   membershipId: string | null;
   /** When the active member saw their first-run welcome; null means not yet. */
   welcomedAt: string | null;
+  /**
+   * Whether the profile has a phone number: false only when my_contact() said
+   * so, null while unknown or when it could not be read. The phone gate asks
+   * only on false, so a failed read never locks anybody out.
+   */
+  hasPhone: boolean | null;
   /** False once the stored session has been read from disk. */
   loading: boolean;
   signInWithGoogle: () => Promise<{ error?: string }>;
@@ -99,9 +105,10 @@ const VIEW_MODE_STORAGE_KEY = 'compences:view-mode';
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   // Only the columns a client may read: 0918.0100 took email and phone away
-  // from `authenticated`, and nothing on this app needs them.
+  // from `authenticated`; whether there is a phone comes from my_contact().
   const [profile, setProfile] = useState<PublicProfile | null>(null);
   const [memberships, setMemberships] = useState<Membership[]>([]);
+  const [hasPhone, setHasPhone] = useState<boolean | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewModeState] = useState<ViewMode>('committee');
@@ -120,11 +127,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const loadMemberships = useCallback(async (userId: string) => {
-    const [{ data: profileRow }, { data: membershipRows }] = await Promise.all([
+    const [{ data: profileRow }, { data: membershipRows }, contact] = await Promise.all([
       supabase
         .from('profiles')
         // Not `*`: email and phone are no longer granted to clients, and asking
-        // for them is an error rather than a null. Nothing here needs them.
+        // for them is an error rather than a null.
         .select('id, full_name, avatar_url, locale, is_platform_admin, created_at, updated_at')
         .eq('id', userId)
         .maybeSingle(),
@@ -134,8 +141,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .eq('user_id', userId)
         .eq('status', 'active')
         .order('joined_at', { ascending: false }),
+      // Your own phone, which the profiles select above cannot ask for. Only
+      // whether there is one is kept; the number itself is not needed here.
+      supabase.rpc('my_contact'),
     ]);
 
+    const mine = contact.error ? undefined : contact.data?.[0];
+    setHasPhone(mine ? Boolean(mine.phone) : null);
     setProfile(profileRow ?? null);
     const rows = (membershipRows ?? []) as Membership[];
     setMemberships(rows);
@@ -170,6 +182,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         void loadMemberships(next.user.id);
       } else {
         setProfile(null);
+        setHasPhone(null);
         setMemberships([]);
         setActiveId(null);
       }
@@ -314,6 +327,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setViewMode,
       membershipId: active?.id ?? null,
       welcomedAt: active ? (active.welcomed_at ?? null) : null,
+      hasPhone,
       loading,
       signInWithGoogle,
       signInWithApple,
@@ -330,6 +344,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     activeId,
     viewMode,
     setViewMode,
+    hasPhone,
     loading,
     signInWithGoogle,
     signInWithApple,

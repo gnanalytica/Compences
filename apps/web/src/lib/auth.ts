@@ -60,17 +60,36 @@ export const getProfile = cache(async (): Promise<Profile | null> => {
   const user = await getCurrentUser();
   if (!user) return null;
   const supabase = await getSupabase();
-  const [{ data: profile }, { data: contact }] = await Promise.all([
+  const [{ data: profile }, mine] = await Promise.all([
     supabase
       .from('profiles')
       .select('id, full_name, avatar_url, locale, is_platform_admin, created_at, updated_at')
       .eq('id', user.id)
       .maybeSingle(),
-    supabase.rpc('my_contact'),
+    getMyContact(),
   ]);
   if (!profile) return null;
-  const mine = contact?.[0];
   return { ...profile, email: mine?.email ?? null, phone: mine?.phone ?? null };
+});
+
+/** Your own email and phone, or null when my_contact() could not be read. */
+const getMyContact = cache(
+  async (): Promise<{ email: string | null; phone: string | null } | null> => {
+    const supabase = await getSupabase();
+    const { data, error } = await supabase.rpc('my_contact');
+    const row = error ? undefined : data?.[0];
+    return row ? { email: row.email ?? null, phone: row.phone ?? null } : null;
+  },
+);
+
+/**
+ * True only when my_contact() positively says the signed-in person has no
+ * phone number. A failed read is false, so the phone step can never lock
+ * somebody out of their society because the database was briefly unreachable.
+ */
+export const isPhoneMissing = cache(async (): Promise<boolean> => {
+  const mine = await getMyContact();
+  return mine !== null && !mine.phone;
 });
 
 /** Every community the signed-in user belongs to, newest membership first. */
