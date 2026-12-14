@@ -148,6 +148,24 @@ select test.eq(
   1604, 'and none twice');
 drop table flat_pages;
 
+-- A flat whose names alone pass the budget still comes, one to a page, so a
+-- walk always ends. (The label index refuses much longer names.)
+insert into public.units (id, community_id, block, number) values
+  ('ffffffff-0000-4000-8000-000000000001', 'f6000000-0000-4000-8000-000000000001',
+   'Huge', repeat('x', 210000)),
+  ('ffffffff-0000-4000-8000-000000000002', 'f6000000-0000-4000-8000-000000000001',
+   'Huge', 'after');
+select test.eq(
+  jsonb_array_length(public.fc_flats('f6000000-0000-4000-8000-000000000001',
+                                     'ffffffff-0000-4000-8000-000000000000') -> 'flats'),
+  1, 'a page always holds at least one flat');
+select test.eq(
+  public.fc_flats('f6000000-0000-4000-8000-000000000001',
+                  'ffffffff-0000-4000-8000-000000000000') ->> 'next',
+  'ffffffff-0000-4000-8000-000000000001', 'and points past it');
+delete from public.units where id in ('ffffffff-0000-4000-8000-000000000001',
+                                      'ffffffff-0000-4000-8000-000000000002');
+
 -- ---------------------------------------------------------------------------
 -- Who can call it
 -- ---------------------------------------------------------------------------
