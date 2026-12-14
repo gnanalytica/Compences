@@ -152,6 +152,69 @@ describe('reading a handover into flats', () => {
     expect(handover?.skipped).toBe(1);
   });
 
+  it('reads an answer without unit ids exactly as before: no unit id key on any flat', () => {
+    const handover = readHandover(answer)!;
+    expect(handover.flats.every((row) => !('propalance_unit_id' in row))).toBe(true);
+  });
+
+  it('keeps Propalance’s unit id on each flat that carries one, after shortening its tower', () => {
+    const unitA = '6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d';
+    const unitB = '9A8B7C6D-2222-4E1F-8A2B-3C4D5E6F7A8B';
+    const handover = readHandover({
+      project,
+      flats: [
+        { block: 'Tower A', number: '101', unitId: unitA },
+        { block: 'Prestige Lakeside Habitat Tower 12', number: '703', unitId: unitB },
+        { block: 'Tower A', number: '102' }, // an older entry, without one
+        { block: 'Tower A', number: '103', unitId: 'not-a-uuid' },
+        { block: 'Tower A', number: '104', unitId: unitA }, // already taken
+      ],
+    });
+    expect(handover?.flats).toEqual([
+      {
+        block: 'TOWER A',
+        number: '101',
+        floor: null,
+        bedrooms: null,
+        area_sqft: null,
+        propalance_unit_id: unitA,
+      },
+      {
+        block: 'PRESTIGE LAKESIDE 12',
+        number: '703',
+        floor: null,
+        bedrooms: null,
+        area_sqft: null,
+        propalance_unit_id: unitB.toLowerCase(),
+      },
+      { block: 'TOWER A', number: '102', floor: null, bedrooms: null, area_sqft: null },
+      { block: 'TOWER A', number: '103', floor: null, bedrooms: null, area_sqft: null },
+      { block: 'TOWER A', number: '104', floor: null, bedrooms: null, area_sqft: null },
+    ]);
+    expect(handover?.skipped).toBe(0);
+  });
+
+  it('passes the unit ids on to the flats it adds', async () => {
+    const handover = readHandover({
+      project,
+      flats: [{ block: 'A', number: '1', unitId: '6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d' }],
+    })!;
+    const insertFlats = vi.fn(async () => ({ added: 1, skipped: 0 }));
+    await finishHandover(
+      {
+        code: 'HO-7KQ2-M9XD',
+        handover,
+        communityId: COMMUNITY,
+        societyName: 'Arkala Heights',
+        founderFlat: null,
+      },
+      { baseUrl: BASE, fetch: vi.fn(async () => json(answer)), insertFlats, seatFounder: vi.fn() },
+    );
+    expect(insertFlats).toHaveBeenCalledWith([
+      expect.objectContaining({ propalance_unit_id: '6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d' }),
+    ]);
+  });
+
   it('keeps shortened towers apart from each other and from short towers', () => {
     const names = shortTowerNames([
       { block: 'Sunrise Meadows Phase Two Block' },

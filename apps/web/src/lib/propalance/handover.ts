@@ -10,7 +10,13 @@ import { isRedirect, serviceUrl } from '@/lib/outbound';
  * Propalance, unsigned; the code is the credential:
  *
  *   POST {PROPALANCE_URL}/api/compences/handover  {code}
- *     → {project: {name, city, locality, address, pincode}, flats: [{block, number}]}
+ *     → {project: {name, city, locality, address, pincode},
+ *        flats: [{block, number, unitId?}]}
+ *
+ * unitId is Propalance's own id for the unit. When it is there, the flat keeps
+ * it (units.propalance_unit_id), so Field Companion can match the flat to
+ * Propalance's unit by id (POST /api/fc/flats). Older answers without it are
+ * read exactly as before.
  *
  * That is a preview and uses nothing up. Once the society exists and its flats
  * are in, the same call with {code, commit: true, communityId, societyName}
@@ -41,6 +47,9 @@ const CALL_TIMEOUT_MS = 10_000;
 
 /** A handover answer is at most 5000 short flats; anything far past it is not one. */
 const ANSWER_LIMIT = 1024 * 1024;
+
+/** A Propalance unit id: any uuid. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Crockford base32: no I, L, O or U. */
 const CROCKFORD = /^[0-9A-HJKMNP-TV-Z]{8}$/;
@@ -145,6 +154,12 @@ export function shortTowerNames(flats: unknown[]): Map<string, string> {
  * Flats takes is counted, with a few examples, in `tooLong`. Neither is added.
  * A tower name too long for Admin → Flats is shortened (see shortTowerNames)
  * and listed in `renamed`, so its flats still come in.
+ *
+ * A flat whose entry carries Propalance's `unitId` (a uuid) keeps it as
+ * `propalance_unit_id`; the key is left off a flat without one, so an older
+ * answer reads exactly as before. An id that is not a uuid, or that an
+ * earlier flat already took, is dropped and the flat still comes in: one
+ * society holds each id once.
  */
 export function readHandover(json: unknown): Handover | null {
   if (!json || typeof json !== 'object' || Array.isArray(json)) return null;
@@ -156,6 +171,7 @@ export function readHandover(json: unknown): Handover | null {
 
   const rows: FlatRow[] = [];
   const seen = new Set<string>();
+  const unitIds = new Set<string>();
   const shortTowers = shortTowerNames(flats);
   let skipped = 0;
   const tooLong = { count: 0, examples: [] as string[] };
@@ -180,7 +196,13 @@ export function readHandover(json: unknown): Handover | null {
       continue;
     }
     seen.add(key);
-    rows.push({ block, number, floor: null, bedrooms: null, area_sqft: null });
+    const row: FlatRow = { block, number, floor: null, bedrooms: null, area_sqft: null };
+    const unitId = typeof f.unitId === 'string' ? f.unitId.trim().toLowerCase() : '';
+    if (UUID.test(unitId) && !unitIds.has(unitId)) {
+      unitIds.add(unitId);
+      row.propalance_unit_id = unitId;
+    }
+    rows.push(row);
   }
 
   return {

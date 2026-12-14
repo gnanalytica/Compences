@@ -136,6 +136,8 @@ export type FlatRow = {
   floor: number | null;
   bedrooms: number | null;
   area_sqft: number | null;
+  /** Propalance's id for the unit, only on a flat that came from a builder's handover. */
+  propalance_unit_id?: string | null;
 };
 
 export const flatGeneratorSchema = z.object({
