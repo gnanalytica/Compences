@@ -16,6 +16,7 @@ import { usePushRegistration } from '../src/lib/use-push-registration';
 import { usePushTapHandler } from '../src/lib/notifications';
 import { useOverTheAirUpdates } from '../src/lib/app-release';
 import { UpdateGate } from '../src/components/update-notice';
+import { PhoneGate } from '../src/components/phone-gate';
 import { useTheme } from '../src/lib/use-theme';
 import { initErrorReporting } from '../src/lib/observability';
 import { applySavedAppearance } from '../src/lib/appearance';
@@ -125,6 +126,8 @@ function RootStack() {
         <Stack.Screen name="admin/event/[slug]" options={{ title: 'Manage event' }} />
         <Stack.Screen name="update" options={{ title: 'App update' }} />
       </Stack>
+      {/* A member with no phone number on their profile is asked for one. */}
+      <PhoneGate />
       {/* Over everything, signed in or not, only when this build no longer works. */}
       <UpdateGate />
     </>

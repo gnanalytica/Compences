@@ -16,16 +16,45 @@ export const phoneSchema = z
   .regex(/^\+[1-9]\d{7,14}$/, 'Use the international format, e.g. +919876543210');
 
 /**
- * What a resident actually types: a ten-digit Indian mobile, often with spaces
- * or dashes, sometimes already international. Normalised to E.164 before it
+ * The one rule for turning what somebody typed into the E.164 number stored on
+ * their profile, or null when it cannot be done without guessing.
+ *
+ *   · spaces, dashes, dots and brackets are dropped
+ *   · a ten-digit Indian mobile (6-9 first) gets +91, with or without the
+ *     trunk 0 in front of it ("0…" or "+91 0…")
+ *   · 91 and a ten-digit mobile, without the plus, gets the plus
+ *   · 00 in front is the international prefix, so it becomes +
+ *   · anything already in E.164 is kept as it is
+ *
+ * Everything else is null — a bare number that is not an Indian mobile could
+ * belong to any country, so it is never given +91 or a plus on a hunch.
+ * `app.e164()` in the database follows the same rules (1214.0300); it also
+ * keeps one older, looser branch for numbers Field Companion sends without a
+ * plus, which a typed form never needs.
+ */
+export function normalisePhone(input: string | null | undefined): string | null {
+  if (typeof input !== 'string') return null;
+  let value = input.trim().replace(/[\s().-]/g, '');
+  if (value.startsWith('00')) value = `+${value.slice(2)}`;
+
+  // The mobile alone, after a trunk 0, or after 91 / +91 (with or without the
+  // trunk 0). "+" straight before ten digits is not matched: that is somebody
+  // else's country code, and is left to the E.164 check below.
+  const indianMobile = /^(?:\+?91)?0?([6-9]\d{9})$/.exec(value);
+  if (indianMobile) return `+91${indianMobile[1]}`;
+
+  return /^\+[1-9]\d{7,14}$/.test(value) ? value : null;
+}
+
+/**
+ * What a resident actually types, normalised by `normalisePhone` before it
  * goes anywhere. `app.e164()` in the database applies the same rule, so a
  * client that forgets cannot write something the check constraint refuses.
  */
 export const residentPhoneSchema = z
   .string()
   .trim()
-  .transform((value) => value.replace(/[\s()-]/g, ''))
-  .transform((value) => (/^[6-9]\d{9}$/.test(value) ? `+91${value}` : value))
+  .transform((value) => normalisePhone(value) ?? value)
   .pipe(phoneSchema);
 
 /**

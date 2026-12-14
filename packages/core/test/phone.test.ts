@@ -1,10 +1,63 @@
 import { describe, expect, it } from 'vitest';
-import { foundSocietySchema, residentPhoneSchema } from '../src/schemas';
+import { foundSocietySchema, normalisePhone, residentPhoneSchema } from '../src/schemas';
 
 /**
- * These have to agree with app.e164() in 20260917000100, which applies the
- * same rule where the data lands. If one of these cases changes, change both.
+ * These have to agree with app.e164() (1214.0300), which applies the same rule
+ * where the data lands. If one of these cases changes, change both — and the
+ * matching cases in supabase/tests/04_phone_test.sql.
  */
+describe('normalisePhone', () => {
+  it('turns every way of typing one Indian mobile into the same number', () => {
+    for (const typed of [
+      '9845010101',
+      '98450 10101',
+      '098450 10101',
+      '09845010101',
+      '+91 98450 10101',
+      '+91-98450-10101',
+      '+91 (0) 98450 10101',
+      '+9109845010101',
+      '919845010101',
+      '91 98450 10101',
+      '0091 98450 10101',
+      '98450.10101',
+    ]) {
+      expect(normalisePhone(typed), typed).toBe('+919845010101');
+    }
+  });
+
+  it('keeps a number that is already international', () => {
+    expect(normalisePhone('+15555550101')).toBe('+15555550101');
+    expect(normalisePhone('+1 555 555 0101')).toBe('+15555550101');
+    expect(normalisePhone('001 555 555 0101')).toBe('+15555550101');
+  });
+
+  it('never gives a plus followed by ten digits a +91 it did not have', () => {
+    // +98… is another country's code, not an Indian mobile missing its 91.
+    expect(normalisePhone('+9845010101')).toBe('+9845010101');
+  });
+
+  it('returns null rather than guess', () => {
+    for (const unsure of [
+      '',
+      '   ',
+      '12345',
+      // Ten digits that are not an Indian mobile: could be anywhere.
+      '1234567890',
+      '5555550101',
+      // A bare international number with no plus: which country?
+      '15555550101',
+      '0919845010101',
+      '+0 12345678',
+      'not a phone',
+      null,
+      undefined,
+    ]) {
+      expect(normalisePhone(unsure), String(unsure)).toBeNull();
+    }
+  });
+});
+
 describe('residentPhoneSchema', () => {
   it('gives a ten-digit Indian mobile its country code', () => {
     expect(residentPhoneSchema.parse('9845010101')).toBe('+919845010101');

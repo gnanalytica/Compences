@@ -1,4 +1,4 @@
-import { getMemberships, requireCommunity } from '@/lib/auth';
+import { getMemberships, isPhoneMissing, requireCommunity } from '@/lib/auth';
 import { CommunitySwitcher } from '@/components/community-switcher';
 import { DismissMenus } from '@/components/dismiss-menus';
 import { MobileNavSheet } from '@/components/mobile-nav-sheet';
@@ -11,6 +11,7 @@ import { getTodoCount } from '@/lib/todo';
 import { getSeason } from '@/lib/events';
 import { festivalVars } from '@/components/festival';
 import { todayIn } from '@compences/core';
+import { PhoneRequired } from './phone-required';
 
 export default async function CommunityLayout(props: LayoutProps<'/app/[community]'>) {
   const { community: slug } = await props.params;
@@ -23,7 +24,7 @@ export default async function CommunityLayout(props: LayoutProps<'/app/[communit
 
   // RLS limits this to the member's own notifications. The badge only needs a
   // number, so it asks todo_count() rather than building the whole queue.
-  const [memberships, { count: unread }, todoCount, season] = await Promise.all([
+  const [memberships, { count: unread }, todoCount, season, phoneMissing] = await Promise.all([
     membershipsPromise,
     supabase
       .from('notifications')
@@ -32,6 +33,7 @@ export default async function CommunityLayout(props: LayoutProps<'/app/[communit
       .is('read_at', null),
     getTodoCount(community.id, viewRole),
     getSeason(community.id, todayIn(community.timezone)),
+    isPhoneMissing(),
   ]);
   const counts = { todo: todoCount };
   const name = profile?.full_name ?? 'You';
@@ -93,7 +95,11 @@ export default async function CommunityLayout(props: LayoutProps<'/app/[communit
         {/* Bottom padding clears the mobile nav bar and its raised button. */}
         <main id="main" className="min-w-0 flex-1 pb-24 md:pb-0">
           {viewMode === 'resident' ? <ResidentViewBanner slug={community.slug} /> : null}
-          {props.children}
+          {/* A required step, in the app only: until a member without a phone
+              adds one, every page asks for it. */}
+          <PhoneRequired slug={community.slug} missing={phoneMissing}>
+            {props.children}
+          </PhoneRequired>
         </main>
 
         <BottomNav slug={community.slug} role={viewRole} counts={counts} />

@@ -2,7 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatDate, joinMessage, normalizeJoinCode, unitLabel } from '@compences/core';
+import {
+  formatDate,
+  joinMessage,
+  normalisePhone,
+  normalizeJoinCode,
+  unitLabel,
+} from '@compences/core';
 import { useAuth } from '../src/lib/auth';
 import { supabase } from '../src/lib/supabase';
 import {
@@ -192,15 +198,15 @@ export default function Join() {
   const continueToDetails = () => lookUpCode(code);
 
   const submit = async () => {
-    // Same normalisation as the web app: a 10-digit Indian mobile gets +91.
-    const digits = phone.replace(/[\s-]/g, '');
-    const cleanPhone = /^[6-9]\d{9}$/.test(digits) ? `+91${digits}` : digits;
+    // The same rule as the web app and the database: E.164, +91 for a
+    // ten-digit Indian mobile, and nothing guessed.
+    const cleanPhone = normalisePhone(phone);
     if (name.trim().length < 2) {
       setError('Enter your full name.');
       return;
     }
-    if (!/^\+?[0-9]{7,15}$/.test(cleanPhone)) {
-      setError('Enter a valid phone number.');
+    if (!cleanPhone) {
+      setError('Enter a 10-digit mobile number, or the full number with its country code.');
       return;
     }
     const worksHere = relation === 'other';
