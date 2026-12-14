@@ -916,6 +916,7 @@ export type Database = {
           setup_completed_at: string | null
           catalogue_reviewed_at: string | null
           whatsapp_group_url: string | null
+          complaint_seq: number
         }
         Insert: {
           id?: string
@@ -943,6 +944,7 @@ export type Database = {
           setup_completed_at?: string | null
           catalogue_reviewed_at?: string | null
           whatsapp_group_url?: string | null
+          complaint_seq?: number
         }
         Update: {
           id?: string
@@ -970,6 +972,7 @@ export type Database = {
           setup_completed_at?: string | null
           catalogue_reviewed_at?: string | null
           whatsapp_group_url?: string | null
+          complaint_seq?: number
         }
         Relationships: [
           {
@@ -977,6 +980,210 @@ export type Database = {
             columns: ["created_by"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      complaint_events: {
+        Row: {
+          id: string
+          complaint_id: string
+          community_id: string
+          at: string
+          actor_id: string | null
+          kind: string
+          from_value: string | null
+          to_value: string | null
+          note: string | null
+        }
+        Insert: {
+          id?: string
+          complaint_id: string
+          community_id: string
+          at?: string
+          actor_id?: string | null
+          kind: string
+          from_value?: string | null
+          to_value?: string | null
+          note?: string | null
+        }
+        Update: {
+          id?: string
+          complaint_id?: string
+          community_id?: string
+          at?: string
+          actor_id?: string | null
+          kind?: string
+          from_value?: string | null
+          to_value?: string | null
+          note?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "complaint_events_actor_id_fkey"
+            columns: ["actor_id"]
+            isOneToOne: false
+            referencedRelation: "memberships"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "complaint_events_community_id_fkey"
+            columns: ["community_id"]
+            isOneToOne: false
+            referencedRelation: "communities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "complaint_events_complaint_id_fkey"
+            columns: ["complaint_id"]
+            isOneToOne: false
+            referencedRelation: "complaints"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      complaint_photos: {
+        Row: {
+          id: string
+          complaint_id: string
+          community_id: string
+          storage_path: string
+          mime_type: string
+          size_bytes: number
+          sha256: string | null
+          fc_media_id: string | null
+          position: number
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          complaint_id: string
+          community_id: string
+          storage_path: string
+          mime_type: string
+          size_bytes: number
+          sha256?: string | null
+          fc_media_id?: string | null
+          position: number
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          complaint_id?: string
+          community_id?: string
+          storage_path?: string
+          mime_type?: string
+          size_bytes?: number
+          sha256?: string | null
+          fc_media_id?: string | null
+          position?: number
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "complaint_photos_community_id_fkey"
+            columns: ["community_id"]
+            isOneToOne: false
+            referencedRelation: "communities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "complaint_photos_complaint_id_fkey"
+            columns: ["complaint_id"]
+            isOneToOne: false
+            referencedRelation: "complaints"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      complaints: {
+        Row: {
+          id: string
+          community_id: string
+          number: number
+          raised_by: string | null
+          area: string
+          unit_id: string | null
+          location: string | null
+          category: Database["public"]["Enums"]["complaint_category"]
+          title: string
+          details: string | null
+          status: Database["public"]["Enums"]["complaint_status"]
+          assignee_id: string | null
+          raised_via: string
+          fc_request_id: string | null
+          created_at: string
+          updated_at: string
+          resolved_at: string | null
+          closed_at: string | null
+        }
+        Insert: {
+          id?: string
+          community_id: string
+          number: number
+          raised_by?: string | null
+          area: string
+          unit_id?: string | null
+          location?: string | null
+          category?: Database["public"]["Enums"]["complaint_category"]
+          title: string
+          details?: string | null
+          status?: Database["public"]["Enums"]["complaint_status"]
+          assignee_id?: string | null
+          raised_via?: string
+          fc_request_id?: string | null
+          created_at?: string
+          updated_at?: string
+          resolved_at?: string | null
+          closed_at?: string | null
+        }
+        Update: {
+          id?: string
+          community_id?: string
+          number?: number
+          raised_by?: string | null
+          area?: string
+          unit_id?: string | null
+          location?: string | null
+          category?: Database["public"]["Enums"]["complaint_category"]
+          title?: string
+          details?: string | null
+          status?: Database["public"]["Enums"]["complaint_status"]
+          assignee_id?: string | null
+          raised_via?: string
+          fc_request_id?: string | null
+          created_at?: string
+          updated_at?: string
+          resolved_at?: string | null
+          closed_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "complaints_assignee_id_fkey"
+            columns: ["assignee_id"]
+            isOneToOne: false
+            referencedRelation: "memberships"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "complaints_community_id_fkey"
+            columns: ["community_id"]
+            isOneToOne: false
+            referencedRelation: "communities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "complaints_raised_by_fkey"
+            columns: ["raised_by"]
+            isOneToOne: false
+            referencedRelation: "memberships"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "complaints_unit_id_fkey"
+            columns: ["unit_id"]
+            isOneToOne: false
+            referencedRelation: "units"
             referencedColumns: ["id"]
           }
         ]
@@ -3408,6 +3615,13 @@ export type Database = {
       }
         Returns: Database["public"]["Tables"]["fund_movements"]["Row"]
       }
+      assign_complaint: {
+        Args: {
+        p_complaint: string
+        p_assignee: string
+      }
+        Returns: undefined
+      }
       bank_line_candidates: {
         Args: {
         p_transaction_id: string
@@ -3484,6 +3698,25 @@ export type Database = {
       }
         Returns: Json
       }
+      fc_act_seen: {
+        Args: {
+        p_community: string
+        p_membership: string
+        p_phone: string
+        p_request_id: string
+        p_action: string
+      }
+        Returns: Json
+      }
+      fc_complaints: {
+        Args: {
+        p_community: string
+        p_membership: string
+        p_phone: string
+        p_scope?: string
+      }
+        Returns: Json
+      }
       fc_event: {
         Args: {
         p_community: string
@@ -3495,8 +3728,8 @@ export type Database = {
       }
       fc_flats: {
         Args: {
-        p_after?: string
         p_community: string
+        p_after?: string
       }
         Returns: Json
       }
@@ -3576,6 +3809,16 @@ export type Database = {
         p_secret: string
       }
         Returns: string
+      }
+      fc_tasks: {
+        Args: {
+        p_community: string
+        p_membership: string
+        p_phone: string
+        p_state: string
+        p_after?: string
+      }
+        Returns: Json
       }
       fc_todo: {
         Args: {
@@ -3680,6 +3923,19 @@ export type Database = {
         unit_label: string | null
         expires_at: string | null
       }[]
+      }
+      raise_complaint: {
+        Args: {
+        p_community: string
+        p_area: string
+        p_unit: string
+        p_location: string
+        p_category: string
+        p_title: string
+        p_details: string
+        p_photo_paths?: string[]
+      }
+        Returns: string
       }
       reconcile_bank_line: {
         Args: {
@@ -3817,6 +4073,14 @@ export type Database = {
       }
         Returns: string
       }
+      set_complaint_status: {
+        Args: {
+        p_complaint: string
+        p_status: string
+        p_note?: string
+      }
+        Returns: undefined
+      }
       set_member_unit: {
         Args: {
         p_membership_id: string
@@ -3901,6 +4165,8 @@ export type Database = {
     Enums: {
       announcement_audience: "all" | "residents" | "committee"
       bank_line_source: "import" | "feed" | "manual"
+      complaint_category: "plumbing" | "electrical" | "lift" | "water" | "security" | "housekeeping" | "parking" | "garden" | "structure" | "noise" | "other"
+      complaint_status: "open" | "in_progress" | "resolved" | "closed" | "rejected"
       contribution_status: "pending" | "succeeded" | "failed" | "refunded"
       event_status: "proposed" | "draft" | "published" | "completed" | "cancelled"
       expense_status: "pending" | "approved" | "rejected" | "changes_requested"
